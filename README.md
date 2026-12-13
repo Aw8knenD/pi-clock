@@ -44,16 +44,20 @@ Wi‑Fi can be intermittent; `systemd-timesyncd` will correct the clock when the
 
 ## Install on the Pi
 
-From this repo on the Pi (as a user in `sudo`):
+1. In Cursor, create a GitHub/Origin repository for this project (use the **Create repo** control on the agent/project view if you have not already).
+2. Copy the clone URL from that repo page.
+3. On the Pi (user with `sudo`):
 
 ```bash
 cd /home/pi
-git clone <this-repo-url> bedside-clock
+git clone YOUR_REPO_URL bedside-clock
 cd bedside-clock
 sudo ./scripts/install.sh
 sudo ./scripts/disable-screensaver.sh
 sudo systemctl start bedside-clock
 ```
+
+Replace `YOUR_REPO_URL` with the HTTPS or SSH URL from the repo you created (for example `https://github.com/you/bedside-clock.git`).
 
 The app lives in `/opt/bedside-clock`. Enable/start:
 
