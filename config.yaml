@@ -1,0 +1,66 @@
+# Bedside clock — Waveshare 3.5″ (480×320) on Raspberry Pi 3B
+
+display:
+  width: 480
+  height: 320
+  # Use pygame fullscreen. Set false for windowed debugging on a desktop.
+  fullscreen: true
+  # Frames per second (low is fine for a clock and saves CPU).
+  fps: 5
+
+# Local timezone is taken from the OS (set with `timedatectl` / raspi-config).
+# Occasional Wi‑Fi is enough for systemd-timesyncd / NTP.
+
+appearance:
+  # Day palette (RGB 0–255)
+  day:
+    background: [8, 12, 18]
+    time: [232, 236, 242]
+    date: [140, 156, 176]
+    accent: [90, 140, 180]
+  # Night palette — warm / low blue for sleep
+  night:
+    background: [6, 4, 2]
+    time: [160, 90, 40]
+    date: [100, 55, 28]
+    accent: [80, 40, 16]
+
+night_mode:
+  enabled: true
+  # 24-hour local times. Night spans across midnight if start > end.
+  start: "22:00"
+  end: "07:00"
+  # Software dim: multiply UI colors (0.0–1.0). Combined with backlight when set.
+  dim_factor: 0.45
+
+backlight:
+  # How to dim the Waveshare panel. Options:
+  #   none       — UI dim only
+  #   sysfs      — write to a backlight brightness file
+  #   waveshare  — try common Waveshare LCD-show paths
+  mode: waveshare
+  # Absolute path when mode is sysfs, e.g. /sys/class/backlight/rpi_backlight/brightness
+  sysfs_path: ""
+  day_level: 100
+  night_level: 20
+  # Scale for drivers that use 0–255 instead of 0–100
+  max_value: 100
+
+touch:
+  # Tap the screen to temporarily use day brightness (seconds). 0 disables.
+  peek_seconds: 30
+
+fonts:
+  # Leave empty to use bundled DejaVu / pygame default fallbacks.
+  time_font: ""
+  date_font: ""
+  time_size: 118
+  date_size: 28
+  ampm_size: 36
+
+time_format:
+  # 12 or 24
+  hour: 12
+  show_seconds: false
+  # strftime for the date line
+  date: "%A, %B %-d"

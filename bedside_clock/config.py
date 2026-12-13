@@ -1,0 +1,103 @@
+"""Load and normalize clock configuration."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DEFAULTS: dict[str, Any] = {
+    "display": {
+        "width": 480,
+        "height": 320,
+        "fullscreen": True,
+        "fps": 5,
+    },
+    "appearance": {
+        "day": {
+            "background": [8, 12, 18],
+            "time": [232, 236, 242],
+            "date": [140, 156, 176],
+            "accent": [90, 140, 180],
+        },
+        "night": {
+            "background": [6, 4, 2],
+            "time": [160, 90, 40],
+            "date": [100, 55, 28],
+            "accent": [80, 40, 16],
+        },
+    },
+    "night_mode": {
+        "enabled": True,
+        "start": "22:00",
+        "end": "07:00",
+        "dim_factor": 0.45,
+    },
+    "backlight": {
+        "mode": "waveshare",
+        "sysfs_path": "",
+        "day_level": 100,
+        "night_level": 20,
+        "max_value": 100,
+    },
+    "touch": {
+        "peek_seconds": 30,
+    },
+    "fonts": {
+        "time_font": "",
+        "date_font": "",
+        "time_size": 118,
+        "date_size": 28,
+        "ampm_size": 36,
+    },
+    "time_format": {
+        "hour": 12,
+        "show_seconds": False,
+        "date": "%A, %B %-d",
+    },
+}
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    result = deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def parse_hhmm(value: str) -> int:
+    """Return minutes since midnight for HH:MM."""
+    hours, minutes = value.strip().split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def load_config(path: Path | str | None = None) -> dict[str, Any]:
+    cfg = deepcopy(DEFAULTS)
+    if path is None:
+        return cfg
+    config_path = Path(path)
+    if not config_path.exists():
+        raise FileNotFoundError(f"Config not found: {config_path}")
+    with config_path.open(encoding="utf-8") as handle:
+        raw = yaml.safe_load(handle) or {}
+    if not isinstance(raw, dict):
+        raise ValueError("Config root must be a mapping")
+    return _deep_merge(cfg, raw)
+
+
+def is_night(now_minutes: int, start: str, end: str, enabled: bool) -> bool:
+    if not enabled:
+        return False
+    start_m = parse_hhmm(start)
+    end_m = parse_hhmm(end)
+    if start_m == end_m:
+        return True
+    if start_m < end_m:
+        return start_m <= now_minutes < end_m
+    # Spans midnight, e.g. 22:00 → 07:00
+    return now_minutes >= start_m or now_minutes < end_m
