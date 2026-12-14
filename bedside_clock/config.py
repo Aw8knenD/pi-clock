@@ -14,6 +14,8 @@ DEFAULTS: dict[str, Any] = {
         "height": 320,
         "fullscreen": True,
         "fps": 5,
+        # Screen rotation in degrees: 0 or 180 (for stand orientation).
+        "rotate": 0,
     },
     "appearance": {
         "day": {
@@ -76,6 +78,30 @@ def parse_hhmm(value: str) -> int:
     return int(hours) * 60 + int(minutes)
 
 
+def normalize_rotate(value: Any) -> int:
+    """Accept 0 or 180 (also 0/180 as strings)."""
+    try:
+        degrees = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"display.rotate must be 0 or 180, got {value!r}") from exc
+    if degrees not in (0, 180):
+        raise ValueError(f"display.rotate must be 0 or 180, got {degrees}")
+    return degrees
+
+
+def map_touch(
+    x: float,
+    y: float,
+    width: int,
+    height: int,
+    rotate: int,
+) -> tuple[float, float]:
+    """Map raw display touch coords into upright (rotate=0) layout space."""
+    if rotate == 180:
+        return (width - 1) - x, (height - 1) - y
+    return x, y
+
+
 def load_config(path: Path | str | None = None) -> dict[str, Any]:
     cfg = deepcopy(DEFAULTS)
     if path is None:
@@ -87,7 +113,9 @@ def load_config(path: Path | str | None = None) -> dict[str, Any]:
         raw = yaml.safe_load(handle) or {}
     if not isinstance(raw, dict):
         raise ValueError("Config root must be a mapping")
-    return _deep_merge(cfg, raw)
+    merged = _deep_merge(cfg, raw)
+    merged["display"]["rotate"] = normalize_rotate(merged["display"].get("rotate", 0))
+    return merged
 
 
 def is_night(now_minutes: int, start: str, end: str, enabled: bool) -> bool:

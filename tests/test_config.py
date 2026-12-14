@@ -5,7 +5,13 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from bedside_clock.config import is_night, load_config, parse_hhmm
+from bedside_clock.config import (
+    is_night,
+    load_config,
+    map_touch,
+    normalize_rotate,
+    parse_hhmm,
+)
 
 
 class NightModeTests(unittest.TestCase):
@@ -35,7 +41,22 @@ class NightModeTests(unittest.TestCase):
         cfg = load_config(root / "config.yaml")
         self.assertEqual(cfg["display"]["width"], 480)
         self.assertEqual(cfg["display"]["height"], 320)
+        self.assertEqual(cfg["display"]["rotate"], 0)
         self.assertTrue(cfg["night_mode"]["enabled"])
+
+
+class RotateTests(unittest.TestCase):
+    def test_normalize_rotate(self) -> None:
+        self.assertEqual(normalize_rotate(0), 0)
+        self.assertEqual(normalize_rotate(180), 180)
+        self.assertEqual(normalize_rotate("180"), 180)
+        with self.assertRaises(ValueError):
+            normalize_rotate(90)
+
+    def test_map_touch_180(self) -> None:
+        self.assertEqual(map_touch(0, 0, 480, 320, 0), (0, 0))
+        self.assertEqual(map_touch(0, 0, 480, 320, 180), (479, 319))
+        self.assertEqual(map_touch(10, 20, 480, 320, 180), (469, 299))
 
 
 if __name__ == "__main__":

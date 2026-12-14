@@ -14,7 +14,7 @@ from typing import Any
 import pygame
 
 from bedside_clock.backlight import Backlight
-from bedside_clock.config import is_night, load_config
+from bedside_clock.config import is_night, load_config, map_touch, normalize_rotate
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +63,7 @@ class BedsideClock:
         self.height = int(display["height"])
         self.fullscreen = bool(display["fullscreen"])
         self.fps = max(1, int(display["fps"]))
+        self.rotate = normalize_rotate(display.get("rotate", 0))
 
         bl = config["backlight"]
         self.backlight = Backlight(
@@ -87,8 +88,12 @@ class BedsideClock:
         if self.fullscreen:
             flags |= pygame.FULLSCREEN
         self.screen = pygame.display.set_mode((self.width, self.height), flags)
+        # Draw upright into canvas; rotate onto the panel for stand orientation.
+        self.canvas = pygame.Surface((self.width, self.height))
         pygame.display.set_caption("Bedside Clock")
         self.clock = pygame.time.Clock()
+        if self.rotate:
+            log.info("Display rotate=%s° (stand orientation)", self.rotate)
 
         fonts = config["fonts"]
         self.time_font = _load_font(fonts.get("time_font", ""), int(fonts["time_size"]))
@@ -148,7 +153,7 @@ class BedsideClock:
             self._peeking = peeking
 
         colors = self._palette(night, peeking)
-        self.screen.fill(colors["background"])
+        self.canvas.fill(colors["background"])
 
         time_str, ampm = self._format_time(now)
         date_fmt = self.cfg["time_format"].get("date", "%A, %B %-d")
@@ -160,7 +165,7 @@ class BedsideClock:
         # Vertical layout tuned for 480×320
         cx = self.width // 2
         time_rect = time_surf.get_rect(center=(cx, int(self.height * 0.42)))
-        self.screen.blit(time_surf, time_rect)
+        self.canvas.blit(time_surf, time_rect)
 
         if ampm:
             ampm_surf = self.ampm_font.render(ampm, True, colors["accent"])
@@ -172,23 +177,37 @@ class BedsideClock:
                 ampm_rect = ampm_surf.get_rect(
                     midtop=(cx, time_rect.bottom + 4)
                 )
-            self.screen.blit(ampm_surf, ampm_rect)
+            self.canvas.blit(ampm_surf, ampm_rect)
 
         date_rect = date_surf.get_rect(center=(cx, int(self.height * 0.72)))
-        self.screen.blit(date_surf, date_rect)
+        self.canvas.blit(date_surf, date_rect)
 
         # Subtle baseline accent under the date
         line_y = date_rect.bottom + 10
         line_w = min(self.width // 3, date_rect.width)
         pygame.draw.line(
-            self.screen,
+            self.canvas,
             colors["accent"],
             (cx - line_w // 2, line_y),
             (cx + line_w // 2, line_y),
             2,
         )
 
+        if self.rotate == 180:
+            self.screen.blit(pygame.transform.rotate(self.canvas, 180), (0, 0))
+        else:
+            self.screen.blit(self.canvas, (0, 0))
         pygame.display.flip()
+
+    def _touch_pos(self, event: pygame.event.Event) -> tuple[float, float] | None:
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            x, y = float(event.pos[0]), float(event.pos[1])
+        elif event.type == pygame.FINGERDOWN:
+            x = float(event.x) * self.width
+            y = float(event.y) * self.height
+        else:
+            return None
+        return map_touch(x, y, self.width, self.height, self.rotate)
 
     def _handle_events(self) -> bool:
         """Return False to quit."""
@@ -199,6 +218,8 @@ class BedsideClock:
                 if event.key in (pygame.K_ESCAPE, pygame.K_q):
                     return False
             if event.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
+                # Remap into upright layout space (hot-corners / gestures later).
+                _ = self._touch_pos(event)
                 if self.peek_seconds > 0:
                     self.peek_until = time.monotonic() + self.peek_seconds
                     # Force backlight refresh on next draw

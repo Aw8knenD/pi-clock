@@ -80,12 +80,22 @@ Useful knobs:
 
 | Key | Purpose |
 | --- | --- |
+| `display.rotate` | `0` or `180` — flip the UI for stand orientation (touch remapped) |
 | `night_mode.start` / `end` | Local times for dim mode (may span midnight) |
 | `night_mode.dim_factor` | Extra software dim at night (`0.0`–`1.0`) |
 | `backlight.mode` | `waveshare`, `sysfs`, or `none` |
 | `backlight.day_level` / `night_level` | Panel brightness when a backlight path exists |
 | `time_format.hour` | `12` or `24` |
 | `touch.peek_seconds` | Tap brightens for N seconds (`0` = off) |
+
+If your 3D-printed stand mounts the panel upside-down relative to the ribbon/cable, set:
+
+```yaml
+display:
+  rotate: 180
+```
+
+Then `sudo systemctl restart bedside-clock`. Prefer this app setting over rotating the whole OS desktop so the clock and a later wallet handoff can disagree on orientation independently if needed.
 
 If backlight does not dim, find a writable brightness node and point config at it:
 
