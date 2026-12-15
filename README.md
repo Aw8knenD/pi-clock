@@ -2,7 +2,7 @@
 
 Fullscreen Python clock for a nightstand Pi: large time and date, warm dim night mode, starts on boot. Occasional Wi‑Fi is enough for NTP. No Docker, no NAS — just the Pi, the panel, and this app.
 
-Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lite (Trixie/Bookworm)**. No desktop — pygame draws via **KMS/DRM**.
+Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lite (Trixie/Bookworm)**. No desktop — pygame renders off-screen and the app writes frames to the panel framebuffer (`/dev/fb1`).
 
 ## What you get
 
@@ -10,7 +10,8 @@ Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lit
 - **12- or 24-hour** time, weekday + date
 - **Night mode** (default 22:00–07:00): warmer colors, software dim, optional backlight drop
 - **Tap to peek**: brief day brightness when you touch the panel
-- **`display.rotate: 180`** for upside-down stand mounts
+- **`display.rotate`** (`90`/`270` landscape, `0`/`180` portrait) for your stand
+- **Hidden corner gesture** (hold + 3 taps) — currently opens a 5‑second test screen; later this becomes the wallet-mode switch
 - **systemd** unit on `multi-user.target` (Lite)
 
 ## Hardware
@@ -60,13 +61,17 @@ sudo systemctl status bedside-clock
 journalctl -u bedside-clock -f
 ```
 
-Manual smoke test (on the Pi console / SSH):
+Manual smoke test (over SSH; stop the service first so only one app drives the panel):
 
 ```bash
-cd /opt/bedside-clock
-sudo -u pi env SDL_VIDEODRIVER=kmsdrm SDL_AUDIODRIVER=dummy \
+sudo systemctl stop bedside-clock
+sudo -u "$USER" env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+  BEDSIDE_CLOCK_CONFIG=/opt/bedside-clock/config.yaml \
   /opt/bedside-clock/.venv/bin/bedside-clock -v
+# Ctrl+C, then: sudo systemctl start bedside-clock
 ```
+
+Re-running `install.sh` after a `git pull` keeps your existing `/opt/bedside-clock/config.yaml`.
 
 (`disable-screensaver.sh` is only for desktop images — skip it on Lite.)
 
@@ -85,15 +90,40 @@ Useful knobs:
 | `backlight.day_level` / `night_level` | Panel brightness when a backlight path exists |
 | `time_format.hour` | `12` or `24` |
 | `touch.peek_seconds` | Tap brightens for N seconds (`0` = off) |
+| `touch.swap_xy` / `invert_x` / `invert_y` | Fix touch axes if `--touch-test` shows taps landing wrong |
+| `gesture.*` | Hot corner, hold time, tap count, test-screen length |
 
-LCD (F)’s framebuffer is native **320×480 portrait**. The clock draws a **480×320 landscape** UI and rotates it onto the panel (`rotate: 90` by default). If landscape looks upside-down on your stand, use `270`. For portrait, set `width: 320`, `height: 480`, and `rotate: 0` (or `180`).
+LCD (F)’s framebuffer is native **320×480 portrait**. The clock draws a **480×320 landscape** UI and rotates it onto the panel (`rotate: 270` by default). If landscape looks upside-down on your stand, use `90`. For portrait, set `width: 320`, `height: 480`, and `rotate: 0` (or `180`).
 
 ```yaml
 display:
   width: 480
   height: 320
-  rotate: 90    # or 270
+  rotate: 270    # or 90
 ```
+
+## Hidden mode-switch gesture (dummy run)
+
+On the clock, in the **bottom-right corner as you see it**:
+
+1. **Hold** your finger there ~1.5 s — a small ring fills in. Release.
+2. Within 3 s, **tap the same corner 3 times** — dots fill per tap.
+3. A **“Mode switch OK”** test screen counts down 5 s, then the clock returns.
+
+Lifting early, dragging out of the corner, tapping elsewhere, or waiting too long cancels silently. Later this trigger will stop the clock and launch PiWalletSV Pro instead of the test screen.
+
+### Touch test
+
+If the gesture never arms, check that touches land where your finger is:
+
+```bash
+sudo systemctl stop bedside-clock
+sudo -u "$USER" env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+  BEDSIDE_CLOCK_CONFIG=/opt/bedside-clock/config.yaml \
+  /opt/bedside-clock/.venv/bin/bedside-clock --touch-test -v
+```
+
+A crosshair follows each touch and the hot corner is outlined. If the crosshair is mirrored or on the wrong axis, toggle `touch.invert_x`, `touch.invert_y` or `touch.swap_xy` in `/opt/bedside-clock/config.yaml` and try again. Ctrl+C to exit, then `sudo systemctl start bedside-clock`.
 
 Then `sudo systemctl restart bedside-clock`.
 
@@ -132,16 +162,16 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python run_clock.py --windowed
 ## Layout on disk
 
 ```
-bedside_clock/     # Python package (pygame UI + backlight)
-config.yaml        # Defaults for 480×320 Waveshare
+bedside_clock/     # pygame UI, fb1 output, touch reader, corner gesture, backlight
+config.yaml        # Defaults for 480×320 Waveshare LCD (F)
 run_clock.py       # Entry point
-systemd/           # bedside-clock.service
-scripts/           # install + disable screensaver
-tests/             # Night-mode unit tests
+systemd/           # bedside-panel-on + bedside-clock services
+scripts/           # install, panel-on
+tests/             # Night mode, rotation, gesture, touch scaling
 ```
 
 ## Notes
 
-- Designed for **X11 / Pi desktop** (`DISPLAY=:0`). The systemd unit waits on `graphical.target`.
-- If your username is not `pi`, set `SERVICE_USER=youruser` when running the install scripts and adjust the unit if needed.
+- Designed for **OS Lite** with no desktop: the app writes frames straight to the panel framebuffer (`/dev/fb1`) and reads touch from `/dev/input`. Services run on `multi-user.target`.
+- `install.sh` runs the service as the user who invoked `sudo`; override with `SERVICE_USER=youruser`.
 - This project is standalone — it does not use Docker or depend on any WordPress/NAS setup.

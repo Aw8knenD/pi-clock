@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import os
 import sys
 import time
@@ -16,7 +17,8 @@ import pygame
 from bedside_clock.backlight import Backlight
 from bedside_clock.config import is_night, load_config, map_touch, normalize_rotate
 from bedside_clock.fb1 import blit_to_fb, find_panel_fb
-from bedside_clock.touch_linux import TouchTapReader
+from bedside_clock.gesture import CornerGesture, GestureConfig
+from bedside_clock.touch_linux import TouchReader
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +30,9 @@ FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
 )
+
+# Touch is polled faster than the clock redraws so taps and holds are timed well.
+POLL_HZ = 30
 
 
 def _color(rgb: list[int] | tuple[int, ...], factor: float = 1.0) -> tuple[int, int, int]:
@@ -64,9 +69,12 @@ class BedsideClock:
         self.width = int(display["width"])
         self.height = int(display["height"])
         self.fullscreen = bool(display["fullscreen"])
-        self.fps = max(1, int(display["fps"]))
         self.rotate = normalize_rotate(display.get("rotate", 0))
         self.driver = str(display.get("driver", "fb1")).lower()
+        if self.rotate in (90, 270):
+            self.fb_size = (self.height, self.width)
+        else:
+            self.fb_size = (self.width, self.height)
 
         bl = config["backlight"]
         self.backlight = Backlight(
@@ -81,24 +89,35 @@ class BedsideClock:
         self.peek_seconds = max(0, int(touch.get("peek_seconds", 30)))
         self.peek_until = 0.0
 
-        self._last_second = -1
+        gesture_cfg = config["gesture"]
+        self.gesture_enabled = bool(gesture_cfg.get("enabled", True))
+        self.gesture = CornerGesture(
+            GestureConfig.from_dict(gesture_cfg), self.width, self.height
+        )
+        self.test_screen_seconds = float(gesture_cfg.get("test_screen_seconds", 5))
+        self.mode = "clock"
+        self.test_until = 0.0
+
         self._was_night: bool | None = None
         self._peeking = False
+        self._last_frame_key: tuple | None = None
+        self.last_touch: tuple[float, float, str] | None = None
         self.fb_path: Path | None = None
-        self.touch_reader: TouchTapReader | None = None
+        self.touch_reader: TouchReader | None = None
         self.screen: pygame.Surface | None = None
 
         self._init_display()
         # Draw upright into canvas; rotate onto the panel for stand orientation.
         self.canvas = pygame.Surface((self.width, self.height))
         self.clock = pygame.time.Clock()
-        if self.rotate:
-            log.info("Display rotate=%s° (stand orientation)", self.rotate)
+        log.info("Logical %sx%s rotate=%s°", self.width, self.height, self.rotate)
 
         fonts = config["fonts"]
+        date_font = fonts.get("date_font", "") or fonts.get("time_font", "")
         self.time_font = _load_font(fonts.get("time_font", ""), int(fonts["time_size"]))
-        self.date_font = _load_font(fonts.get("date_font", "") or fonts.get("time_font", ""), int(fonts["date_size"]))
-        self.ampm_font = _load_font(fonts.get("date_font", "") or fonts.get("time_font", ""), int(fonts["ampm_size"]))
+        self.date_font = _load_font(date_font, int(fonts["date_size"]))
+        self.ampm_font = _load_font(date_font, int(fonts["ampm_size"]))
+        self.small_font = _load_font(date_font, 20)
 
     def _init_display(self) -> None:
         """Open kmsdrm window or software+fb1 path (LCD F on Lite)."""
@@ -109,7 +128,14 @@ class BedsideClock:
                 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
                 pygame.init()
                 pygame.display.set_mode((1, 1))
-                self.touch_reader = TouchTapReader()
+                touch = self.cfg["touch"]
+                self.touch_reader = TouchReader(
+                    self.fb_size[0],
+                    self.fb_size[1],
+                    swap_xy=bool(touch.get("swap_xy", False)),
+                    invert_x=bool(touch.get("invert_x", False)),
+                    invert_y=bool(touch.get("invert_y", False)),
+                )
                 log.info("Display driver=fb1 path=%s", self.fb_path)
                 return
             except Exception as exc:
@@ -125,7 +151,7 @@ class BedsideClock:
         pygame.init()
         flags = pygame.FULLSCREEN if self.fullscreen else 0
         try:
-            self.screen = pygame.display.set_mode((self.width, self.height), flags)
+            self.screen = pygame.display.set_mode(self.fb_size, flags)
         except pygame.error as exc:
             raise RuntimeError(
                 f"kmsdrm set_mode failed: {exc}. Try display.driver: fb1 in config.yaml"
@@ -133,7 +159,9 @@ class BedsideClock:
         pygame.mouse.set_visible(False)
         pygame.display.set_caption("Bedside Clock")
         self.driver = "kmsdrm"
-        log.info("Display driver=kmsdrm %sx%s", self.width, self.height)
+        log.info("Display driver=kmsdrm %sx%s", *self.fb_size)
+
+    # ---- state -----------------------------------------------------------
 
     def _night_active(self, now: datetime) -> bool:
         night = self.cfg["night_mode"]
@@ -179,7 +207,71 @@ class BedsideClock:
         ampm = now.strftime("%p")
         return time_str, ampm
 
-    def _draw(self, now: datetime) -> None:
+    # ---- touch -----------------------------------------------------------
+
+    def _to_logical(self, x: float, y: float) -> tuple[float, float]:
+        return map_touch(x, y, self.width, self.height, self.rotate)
+
+    def _on_touch(self, kind: str, x: float, y: float, t: float) -> None:
+        """Handle a touch in logical (as-seen) coordinates."""
+        self.last_touch = (x, y, kind)
+        if kind == "down":
+            log.debug("touch down logical=(%.0f, %.0f)", x, y)
+            if self.peek_seconds > 0:
+                self.peek_until = t + self.peek_seconds
+        if self.mode != "clock" or not self.gesture_enabled:
+            return
+        if kind == "down":
+            if self.gesture.on_down(x, y, t):
+                self._enter_test_mode(t)
+        elif kind == "move":
+            self.gesture.on_move(x, y, t)
+        elif kind == "up":
+            self.gesture.on_up(t)
+
+    def _enter_test_mode(self, t: float) -> None:
+        log.info("Corner gesture recognised — showing test screen")
+        self.mode = "test"
+        self.test_until = t + self.test_screen_seconds
+
+    def _handle_events(self) -> bool:
+        """Return False to quit."""
+        if self.touch_reader is not None:
+            for ev in self.touch_reader.poll():
+                lx, ly = self._to_logical(ev.x, ev.y)
+                self._on_touch(ev.kind, lx, ly, ev.t)
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return False
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_q):
+                return False
+            if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+                if event.type == pygame.MOUSEMOTION and not event.buttons[0]:
+                    continue
+                kind = {
+                    pygame.MOUSEBUTTONDOWN: "down",
+                    pygame.MOUSEBUTTONUP: "up",
+                    pygame.MOUSEMOTION: "move",
+                }[event.type]
+                lx, ly = self._to_logical(float(event.pos[0]), float(event.pos[1]))
+                self._on_touch(kind, lx, ly, time.monotonic())
+        return True
+
+    # ---- drawing ---------------------------------------------------------
+
+    def _present(self) -> None:
+        frame = self.canvas
+        if self.rotate:
+            # pygame rotates counter-clockwise; 90/270 turn landscape UI into 320×480 fb
+            frame = pygame.transform.rotate(self.canvas, self.rotate)
+        if self.fb_path is not None:
+            blit_to_fb(frame, self.fb_path)
+        elif self.screen is not None:
+            self.screen.blit(frame, (0, 0))
+            pygame.display.flip()
+
+    def _draw_clock(self, now: datetime, t: float) -> None:
         night = self._night_active(now)
         peeking = self._peeking_now()
         if night != self._was_night or peeking != self._peeking:
@@ -197,7 +289,6 @@ class BedsideClock:
         time_surf = self.time_font.render(time_str, True, colors["time"])
         date_surf = self.date_font.render(date_str, True, colors["date"])
 
-        # Vertical layout for 320×480 portrait (LCD F native) or 480×320 landscape
         cx = self.width // 2
         time_rect = time_surf.get_rect(center=(cx, int(self.height * 0.42)))
         self.canvas.blit(time_surf, time_rect)
@@ -207,17 +298,13 @@ class BedsideClock:
             ampm_rect = ampm_surf.get_rect(
                 midleft=(time_rect.right + 8, time_rect.centery + 14)
             )
-            # Keep AM/PM on-screen on the narrow 320px portrait width
             if ampm_rect.right > self.width - 6:
-                ampm_rect = ampm_surf.get_rect(
-                    midtop=(cx, time_rect.bottom + 4)
-                )
+                ampm_rect = ampm_surf.get_rect(midtop=(cx, time_rect.bottom + 4))
             self.canvas.blit(ampm_surf, ampm_rect)
 
         date_rect = date_surf.get_rect(center=(cx, int(self.height * 0.68)))
         self.canvas.blit(date_surf, date_rect)
 
-        # Subtle baseline accent under the date
         line_y = date_rect.bottom + 10
         line_w = min(self.width // 3, date_rect.width)
         pygame.draw.line(
@@ -228,47 +315,71 @@ class BedsideClock:
             2,
         )
 
-        frame = self.canvas
-        if self.rotate:
-            # pygame rotates counter-clockwise; 90/270 turn landscape UI into 320×480 fb
-            frame = pygame.transform.rotate(self.canvas, self.rotate)
+        self._draw_gesture_feedback(colors["accent"], t)
+        self._present()
 
-        if self.fb_path is not None:
-            blit_to_fb(frame, self.fb_path)
-        elif self.screen is not None:
-            self.screen.blit(frame, (0, 0))
-            pygame.display.flip()
+    def _draw_gesture_feedback(self, color: tuple[int, int, int], t: float) -> None:
+        g = self.gesture
+        if g.state == g.IDLE:
+            return
+        x0, y0, x1, y1 = g.rect
+        center = ((x0 + x1) // 2, (y0 + y1) // 2)
+        radius = max(12, (x1 - x0) // 4)
+        box = pygame.Rect(center[0] - radius, center[1] - radius, radius * 2, radius * 2)
+        progress = g.progress(t)
+        if progress >= 1.0:
+            pygame.draw.circle(self.canvas, color, center, radius, 3)
+        elif progress > 0:
+            start = math.pi / 2
+            pygame.draw.arc(self.canvas, color, box, start, start + progress * 2 * math.pi, 3)
+        if g.state == g.ARMED:
+            for i in range(g.cfg.taps):
+                dot = (center[0] - 14 + i * 14, center[1])
+                pygame.draw.circle(self.canvas, color, dot, 4, 0 if i < g.taps else 1)
 
-    def _touch_pos(self, event: pygame.event.Event) -> tuple[float, float] | None:
-        if event.type == pygame.MOUSEBUTTONDOWN:
-            x, y = float(event.pos[0]), float(event.pos[1])
-        elif event.type == pygame.FINGERDOWN:
-            x = float(event.x) * self.width
-            y = float(event.y) * self.height
-        else:
-            return None
-        return map_touch(x, y, self.width, self.height, self.rotate)
+    def _draw_test(self, t: float) -> None:
+        remaining = max(0, math.ceil(self.test_until - t))
+        self.canvas.fill((10, 32, 40))
+        cx = self.width // 2
+        title = self.date_font.render("Mode switch OK", True, (230, 240, 245))
+        body = self.small_font.render("Wallet mode will open here", True, (150, 190, 200))
+        count = self.time_font.render(str(remaining), True, (120, 200, 220))
+        foot = self.small_font.render("Back to clock in", True, (150, 190, 200))
+        self.canvas.blit(title, title.get_rect(center=(cx, int(self.height * 0.16))))
+        self.canvas.blit(body, body.get_rect(center=(cx, int(self.height * 0.28))))
+        self.canvas.blit(foot, foot.get_rect(center=(cx, int(self.height * 0.46))))
+        self.canvas.blit(count, count.get_rect(center=(cx, int(self.height * 0.70))))
+        self._present()
 
-    def _note_tap(self) -> None:
-        if self.peek_seconds > 0:
-            self.peek_until = time.monotonic() + self.peek_seconds
-            self._peeking = False
+    def _draw_touch_test(self) -> None:
+        self.canvas.fill((12, 12, 16))
+        x0, y0, x1, y1 = self.gesture.rect
+        pygame.draw.rect(self.canvas, (90, 140, 180), (x0, y0, x1 - x0, y1 - y0), 2)
+        hint = self.small_font.render("Tap anywhere. Box = hot corner.", True, (180, 190, 200))
+        self.canvas.blit(hint, hint.get_rect(center=(self.width // 2, 24)))
+        if self.last_touch is not None:
+            x, y, kind = self.last_touch
+            color = (240, 120, 80) if kind != "up" else (120, 120, 130)
+            pygame.draw.line(self.canvas, color, (x - 16, y), (x + 16, y), 2)
+            pygame.draw.line(self.canvas, color, (x, y - 16), (x, y + 16), 2)
+            label = self.small_font.render(f"{kind} ({x:.0f}, {y:.0f})", True, (220, 220, 230))
+            self.canvas.blit(label, label.get_rect(center=(self.width // 2, self.height // 2)))
+        self._present()
 
-    def _handle_events(self) -> bool:
-        """Return False to quit."""
-        if self.touch_reader is not None and self.touch_reader.poll():
-            self._note_tap()
+    # ---- main loops ------------------------------------------------------
 
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                return False
-            if event.type == pygame.KEYDOWN:
-                if event.key in (pygame.K_ESCAPE, pygame.K_q):
-                    return False
-            if event.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
-                _ = self._touch_pos(event)
-                self._note_tap()
-        return True
+    def _frame_key(self, now: datetime, t: float) -> tuple:
+        if self.mode == "test":
+            return ("test", math.ceil(self.test_until - t))
+        g = self.gesture
+        return (
+            "clock",
+            now.second,
+            self._peeking_now(),
+            g.state,
+            round(g.progress(t) * 10),
+            g.taps,
+        )
 
     def run(self) -> int:
         self._apply_backlight(False, False)
@@ -276,13 +387,39 @@ class BedsideClock:
         try:
             while running:
                 running = self._handle_events()
+                t = time.monotonic()
                 now = datetime.now()
-                second = now.second
-                peeking = self._peeking_now()
-                if second != self._last_second or peeking != self._peeking:
-                    self._draw(now)
-                    self._last_second = second
-                self.clock.tick(self.fps)
+                self.gesture.tick(t)
+                if self.mode == "test" and t >= self.test_until:
+                    log.info("Test screen timeout — back to clock")
+                    self.mode = "clock"
+                key = self._frame_key(now, t)
+                if key != self._last_frame_key:
+                    if self.mode == "test":
+                        self._draw_test(t)
+                    else:
+                        self._draw_clock(now, t)
+                    self._last_frame_key = key
+                self.clock.tick(POLL_HZ)
+        finally:
+            if self.touch_reader is not None:
+                self.touch_reader.close()
+            pygame.quit()
+        return 0
+
+    def run_touch_test(self) -> int:
+        """Draw a crosshair where each touch lands, in the rotated layout."""
+        self.backlight.set_level(100)
+        self.last_touch = None
+        self._draw_touch_test()
+        running = True
+        try:
+            while running:
+                before = self.last_touch
+                running = self._handle_events()
+                if self.last_touch != before:
+                    self._draw_touch_test()
+                self.clock.tick(POLL_HZ)
         finally:
             if self.touch_reader is not None:
                 self.touch_reader.close()
@@ -313,6 +450,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Force windowed mode for desktop testing",
     )
     parser.add_argument(
+        "--touch-test",
+        action="store_true",
+        help="Show a crosshair where touches land (check rotation / touch alignment)",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -330,12 +472,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.windowed:
         config["display"]["fullscreen"] = False
 
-    # Allow headless CI / SSH smoke without a real display
-    if os.environ.get("SDL_VIDEODRIVER") == "dummy":
-        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
-        config["display"]["fullscreen"] = False
-
     app = BedsideClock(config)
+    if args.touch_test:
+        return app.run_touch_test()
     return app.run()
 
 

@@ -41,7 +41,8 @@ class NightModeTests(unittest.TestCase):
         cfg = load_config(root / "config.yaml")
         self.assertEqual(cfg["display"]["width"], 480)
         self.assertEqual(cfg["display"]["height"], 320)
-        self.assertEqual(cfg["display"]["rotate"], 90)
+        self.assertEqual(cfg["display"]["rotate"], 270)
+        self.assertEqual(cfg["gesture"]["taps"], 3)
         self.assertTrue(cfg["night_mode"]["enabled"])
 
 

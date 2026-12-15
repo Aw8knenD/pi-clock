@@ -7,10 +7,8 @@ display:
   height: 320
   # Use pygame fullscreen. Set false for windowed debugging on a desktop.
   fullscreen: true
-  # Frames per second (low is fine for a clock and saves CPU).
-  fps: 5
-  # 90 = landscape (default). 270 = landscape flipped. 0/180 = portrait.
-  rotate: 90
+  # 270 / 90 = landscape (pick whichever is upright on your stand). 0/180 = portrait.
+  rotate: 270
   # fb1 = direct RGB565 to /dev/fb1 (reliable on LCD F + Lite).
   # kmsdrm = SDL fullscreen; auto = try fb1 then kmsdrm.
   driver: fb1
@@ -52,6 +50,22 @@ backlight:
 touch:
   # Tap the screen to temporarily use day brightness (seconds). 0 disables.
   peek_seconds: 30
+  # If `bedside-clock --touch-test` shows taps landing in the wrong place,
+  # flip these until the crosshair follows your finger.
+  swap_xy: false
+  invert_x: false
+  invert_y: false
+
+gesture:
+  # Hidden mode switch: hold the corner, release, then tap it `taps` times.
+  enabled: true
+  corner: bottom_right   # top_left | top_right | bottom_left | bottom_right
+  corner_size: 90        # px square, in the landscape layout
+  hold_seconds: 1.5
+  tap_window_seconds: 3.0
+  taps: 3
+  # Dummy run: show a test screen for this long, then return to the clock.
+  test_screen_seconds: 5
 
 fonts:
   # Leave empty to use bundled DejaVu / pygame default fallbacks.

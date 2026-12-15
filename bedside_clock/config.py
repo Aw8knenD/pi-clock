@@ -13,9 +13,8 @@ DEFAULTS: dict[str, Any] = {
         "width": 480,
         "height": 320,
         "fullscreen": True,
-        "fps": 5,
         # Map logical UI onto the LCD (F) portrait framebuffer: 90 or 270 for landscape.
-        "rotate": 90,
+        "rotate": 270,
         # fb1 = RGB565 blit to Waveshare LCD (F) (recommended on OS Lite).
         # kmsdrm = SDL KMS window; auto = try fb1 then kmsdrm.
         "driver": "fb1",
@@ -49,6 +48,19 @@ DEFAULTS: dict[str, Any] = {
     },
     "touch": {
         "peek_seconds": 30,
+        # Correct raw touch axes against the panel framebuffer if taps land wrong.
+        "swap_xy": False,
+        "invert_x": False,
+        "invert_y": False,
+    },
+    "gesture": {
+        "enabled": True,
+        "corner": "bottom_right",
+        "corner_size": 90,
+        "hold_seconds": 1.5,
+        "tap_window_seconds": 3.0,
+        "taps": 3,
+        "test_screen_seconds": 5,
     },
     "fonts": {
         "time_font": "",

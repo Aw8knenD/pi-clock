@@ -45,6 +45,12 @@ apt-get install -y -qq \
 
 echo "==> Copying app to ${INSTALL_DIR}"
 mkdir -p "${INSTALL_DIR}"
+# Keep the installed config.yaml (local edits such as rotate) across reinstalls.
+SAVED_CONFIG=""
+if [[ -f "${INSTALL_DIR}/config.yaml" ]]; then
+  SAVED_CONFIG="$(mktemp)"
+  cp "${INSTALL_DIR}/config.yaml" "${SAVED_CONFIG}"
+fi
 if command -v rsync >/dev/null 2>&1; then
   rsync -a --delete \
     --exclude '.git' \
@@ -57,6 +63,11 @@ else
   cp -a "${ROOT}/." "${INSTALL_DIR}/"
   rm -rf "${INSTALL_DIR}/.git" "${INSTALL_DIR}/.venv"
   find "${INSTALL_DIR}" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
+fi
+if [[ -n "${SAVED_CONFIG}" ]]; then
+  cp "${SAVED_CONFIG}" "${INSTALL_DIR}/config.yaml"
+  rm -f "${SAVED_CONFIG}"
+  echo "    kept existing ${INSTALL_DIR}/config.yaml (new keys use built-in defaults)"
 fi
 
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}"
