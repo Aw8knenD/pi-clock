@@ -10,8 +10,8 @@ import yaml
 
 DEFAULTS: dict[str, Any] = {
     "display": {
-        "width": 480,
-        "height": 320,
+        "width": 320,
+        "height": 480,
         "fullscreen": True,
         "fps": 5,
         # Screen rotation in degrees: 0 or 180 (for stand orientation).

@@ -39,8 +39,8 @@ class NightModeTests(unittest.TestCase):
     def test_load_repo_config(self) -> None:
         root = Path(__file__).resolve().parent.parent
         cfg = load_config(root / "config.yaml")
-        self.assertEqual(cfg["display"]["width"], 480)
-        self.assertEqual(cfg["display"]["height"], 320)
+        self.assertEqual(cfg["display"]["width"], 320)
+        self.assertEqual(cfg["display"]["height"], 480)
         self.assertEqual(cfg["display"]["rotate"], 0)
         self.assertTrue(cfg["night_mode"]["enabled"])
 

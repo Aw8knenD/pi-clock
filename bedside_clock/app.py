@@ -162,7 +162,7 @@ class BedsideClock:
         time_surf = self.time_font.render(time_str, True, colors["time"])
         date_surf = self.date_font.render(date_str, True, colors["date"])
 
-        # Vertical layout tuned for 480×320
+        # Vertical layout for 320×480 portrait (LCD F native) or 480×320 landscape
         cx = self.width // 2
         time_rect = time_surf.get_rect(center=(cx, int(self.height * 0.42)))
         self.canvas.blit(time_surf, time_rect)
@@ -170,16 +170,16 @@ class BedsideClock:
         if ampm:
             ampm_surf = self.ampm_font.render(ampm, True, colors["accent"])
             ampm_rect = ampm_surf.get_rect(
-                midleft=(time_rect.right + 10, time_rect.centery + 18)
+                midleft=(time_rect.right + 8, time_rect.centery + 14)
             )
-            # Keep AM/PM on-screen on narrow panels
-            if ampm_rect.right > self.width - 8:
+            # Keep AM/PM on-screen on the narrow 320px portrait width
+            if ampm_rect.right > self.width - 6:
                 ampm_rect = ampm_surf.get_rect(
                     midtop=(cx, time_rect.bottom + 4)
                 )
             self.canvas.blit(ampm_surf, ampm_rect)
 
-        date_rect = date_surf.get_rect(center=(cx, int(self.height * 0.72)))
+        date_rect = date_surf.get_rect(center=(cx, int(self.height * 0.68)))
         self.canvas.blit(date_surf, date_rect)
 
         # Subtle baseline accent under the date

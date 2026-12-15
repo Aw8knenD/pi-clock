@@ -1,0 +1,13 @@
+[Unit]
+Description=Unblank Waveshare 3.5″ LCD (F) backlight and framebuffer
+DefaultDependencies=no
+After=local-fs.target
+Before=bedside-clock.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/bedside-clock/scripts/panel-on.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

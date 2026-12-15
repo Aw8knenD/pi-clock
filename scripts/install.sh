@@ -4,12 +4,26 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INSTALL_DIR="${INSTALL_DIR:-/opt/bedside-clock}"
-SERVICE_USER="${SERVICE_USER:-pi}"
+# Prefer the user who ran sudo (e.g. pi-clock), else pi, else first login user.
+if [[ -z "${SERVICE_USER:-}" ]]; then
+  if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+    SERVICE_USER="${SUDO_USER}"
+  elif id -u pi >/dev/null 2>&1; then
+    SERVICE_USER="pi"
+  else
+    SERVICE_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
+  fi
+fi
+if [[ -z "${SERVICE_USER}" ]]; then
+  echo "Could not determine SERVICE_USER; set SERVICE_USER=youruser" >&2
+  exit 1
+fi
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Run as root: sudo $0" >&2
   exit 1
 fi
+echo "==> Service user: ${SERVICE_USER}"
 
 echo "==> Installing packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -52,7 +66,9 @@ sudo -u "${SERVICE_USER}" python3 -m venv "${INSTALL_DIR}/.venv"
 sudo -u "${SERVICE_USER}" "${INSTALL_DIR}/.venv/bin/pip" install --upgrade pip
 sudo -u "${SERVICE_USER}" "${INSTALL_DIR}/.venv/bin/pip" install "${INSTALL_DIR}"
 
-echo "==> Installing systemd unit (Lite / multi-user, kmsdrm)"
+echo "==> Installing panel-on + clock systemd units (Lite / kmsdrm)"
+chmod 0755 "${INSTALL_DIR}/scripts/panel-on.sh"
+cp "${INSTALL_DIR}/systemd/bedside-panel-on.service" /etc/systemd/system/bedside-panel-on.service
 sed "s/User=pi/User=${SERVICE_USER}/; s/Group=pi/Group=${SERVICE_USER}/; s|/home/pi/|/home/${SERVICE_USER}/|g" \
   "${INSTALL_DIR}/systemd/bedside-clock.service" \
   > /etc/systemd/system/bedside-clock.service
@@ -60,8 +76,12 @@ sed "s/User=pi/User=${SERVICE_USER}/; s/Group=pi/Group=${SERVICE_USER}/; s|/home
 # Allow the service user to open DRM/input devices for fullscreen + touch.
 usermod -aG video,render,input "${SERVICE_USER}" 2>/dev/null || usermod -aG video,input "${SERVICE_USER}" || true
 
+# Ensure panel-mipi-dbi is loaded (modalias alone may not pull it in).
+install -d -m 0755 /etc/modules-load.d
+printf '%s\n' 'panel-mipi-dbi' > /etc/modules-load.d/bedside-panel.conf
+
 systemctl daemon-reload
-systemctl enable bedside-clock.service
+systemctl enable bedside-panel-on.service bedside-clock.service
 
 # NTP / occasional Wi‑Fi is enough
 if systemctl list-unit-files | grep -q '^systemd-timesyncd'; then

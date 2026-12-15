@@ -1,8 +1,10 @@
-# Bedside clock — Waveshare 3.5″ (480×320) on Raspberry Pi 3B
+# Bedside clock — Waveshare 3.5″ LCD (F) on Raspberry Pi 3B (native 320×480)
 
 display:
-  width: 480
-  height: 320
+  # LCD (F) native portrait is 320×480. Use landscape 480×320 with rotate
+  # only after you confirm orientation on the stand; start with native:
+  width: 320
+  height: 480
   # Use pygame fullscreen. Set false for windowed debugging on a desktop.
   fullscreen: true
   # Frames per second (low is fine for a clock and saves CPU).
@@ -37,17 +39,13 @@ night_mode:
   dim_factor: 0.45
 
 backlight:
-  # How to dim the Waveshare panel. Options:
-  #   none       — UI dim only
-  #   sysfs      — write to a backlight brightness file
-  #   waveshare  — try common Waveshare LCD-show paths
-  mode: waveshare
-  # Absolute path when mode is sysfs, e.g. /sys/class/backlight/rpi_backlight/brightness
-  sysfs_path: ""
+  # LCD (F) exposes backlight_gpio with max_brightness=1 (on/off only).
+  # Soft night dim still comes from appearance.night + dim_factor.
+  mode: sysfs
+  sysfs_path: /sys/class/backlight/backlight_gpio/brightness
   day_level: 100
-  night_level: 20
-  # Scale for drivers that use 0–255 instead of 0–100
-  max_value: 100
+  night_level: 100
+  max_value: 1
 
 touch:
   # Tap the screen to temporarily use day brightness (seconds). 0 disables.
@@ -57,9 +55,10 @@ fonts:
   # Leave empty to use bundled DejaVu / pygame default fallbacks.
   time_font: ""
   date_font: ""
-  time_size: 118
-  date_size: 28
-  ampm_size: 36
+  # Sized for 320×480 portrait; bump time_size if you switch to landscape 480×320
+  time_size: 96
+  date_size: 22
+  ampm_size: 28
 
 time_format:
   # 12 or 24

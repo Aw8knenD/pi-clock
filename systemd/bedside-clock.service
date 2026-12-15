@@ -1,18 +1,21 @@
 [Unit]
 Description=Bedside clock (Waveshare 3.5″ fullscreen)
 # Lite has no graphical desktop — start after local disks / time sync.
-After=local-fs.target time-sync.target
-Wants=time-sync.target
+After=local-fs.target time-sync.target bedside-panel-on.service
+Wants=time-sync.target bedside-panel-on.service
 
 [Service]
 Type=simple
 User=pi
 Group=pi
 # Direct KMS/DRM on Raspberry Pi OS Lite (no X11).
+# Prefer the SPI panel DRM node (card0) over HDMI/vc4.
 Environment=SDL_VIDEODRIVER=kmsdrm
 Environment=SDL_AUDIODRIVER=dummy
+Environment=SDL_KMSDRM_DEVICE_INDEX=0
 Environment=BEDSIDE_CLOCK_CONFIG=/opt/bedside-clock/config.yaml
 WorkingDirectory=/opt/bedside-clock
+ExecStartPre=+/opt/bedside-clock/scripts/panel-on.sh
 ExecStart=/opt/bedside-clock/.venv/bin/bedside-clock
 Restart=on-failure
 RestartSec=3
