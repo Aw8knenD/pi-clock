@@ -71,6 +71,8 @@ DEFAULTS: dict[str, Any] = {
         "interface": "wlan0",
         "on_minutes": 30,
         "status_seconds": 20,
+        # Red "Radios On" banner across the top of the clock while Wi‑Fi is up.
+        "banner": True,
     },
     "fonts": {
         "time_font": "",

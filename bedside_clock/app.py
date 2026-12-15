@@ -105,6 +105,7 @@ class BedsideClock:
         self.wifi = WifiControl(str(wifi_cfg.get("interface", "wlan0")))
         self.wifi_on_minutes = max(0.0, float(wifi_cfg.get("on_minutes", 30)))
         self.wifi_status_seconds = float(wifi_cfg.get("status_seconds", 20))
+        self.wifi_banner = bool(wifi_cfg.get("banner", True))
         if bool(wifi_cfg.get("gesture_enabled", True)):
             wifi_gesture = GestureConfig.from_dict(
                 {**gesture_cfg, "corner": wifi_cfg.get("corner", "top_left")}
@@ -371,15 +372,19 @@ class BedsideClock:
             2,
         )
 
-        if self.wifi_off_at and self.wifi_is_on:
-            label = self.small_font.render(
-                f"Wi‑Fi · {self._wifi_minutes_left(t)} min", True, colors["date"]
-            )
-            self.canvas.blit(label, (10, 8))
+        if self.wifi_banner and self.wifi_is_on:
+            self._draw_radios_banner()
 
         for gesture in self.gestures.values():
             self._draw_gesture_feedback(gesture, colors["accent"], t)
         self._present()
+
+    def _draw_radios_banner(self) -> None:
+        """Full-width red strip so it's obvious the radio is still up."""
+        height = max(28, self.small_font.get_height() + 10)
+        pygame.draw.rect(self.canvas, (196, 30, 30), (0, 0, self.width, height))
+        label = self.small_font.render("Radios On", True, (255, 255, 255))
+        self.canvas.blit(label, label.get_rect(center=(self.width // 2, height // 2)))
 
     def _draw_gesture_feedback(
         self, g: CornerGesture, color: tuple[int, int, int], t: float

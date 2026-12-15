@@ -92,7 +92,7 @@ Useful knobs:
 | `touch.peek_seconds` | Tap brightens for N seconds (`0` = off) |
 | `touch.swap_xy` / `invert_x` / `invert_y` | Fix touch axes if `--touch-test` shows taps landing wrong |
 | `gesture.*` | Hot corner, hold time, tap count, test-screen length |
-| `wifi.*` | Wi‑Fi gesture corner, auto-off minutes, status-screen time |
+| `wifi.*` | Wi‑Fi gesture corner, auto-off minutes, status-screen time, `banner` |
 
 LCD (F)’s framebuffer is native **320×480 portrait**. The clock draws a **480×320 landscape** UI and rotates it onto the panel (`rotate: 270` by default). If landscape looks upside-down on your stand, use `90`. For portrait, set `width: 320`, `height: 480`, and `rotate: 0` (or `180`).
 
@@ -132,7 +132,7 @@ A crosshair follows each touch and the hot corners are outlined. If the crosshai
 
 The same hold + 3 taps in the **top-left corner** toggles the Wi‑Fi radio:
 
-- **Off → on:** a status screen shows `pi-clock.local` and the Pi’s IP so you can SSH in. Wi‑Fi turns itself off again after `wifi.on_minutes` (default 30; `0` = stay on), and the clock shows a small `Wi‑Fi · N min` in the top-left meanwhile. NTP syncs automatically while it’s on.
+- **Off → on:** a status screen shows `pi-clock.local` and the Pi’s IP so you can SSH in. Wi‑Fi turns itself off again after `wifi.on_minutes` (default 30; `0` = stay on). While it’s on, the clock shows a red **Radios On** banner across the top (`wifi.banner: false` to hide it). NTP syncs automatically while it’s on.
 - **On → off:** blocks the radio immediately.
 
 Tap anywhere to close the status screen. The radio state survives reboots, so the gesture is also how you go “radios off” day to day.
