@@ -65,18 +65,23 @@ else
   rm -rf "${INSTALL_DIR}/.git" "${INSTALL_DIR}/.venv"
   find "${INSTALL_DIR}" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
 fi
-if [[ -n "${SAVED_CONFIG}" ]]; then
-  cp "${SAVED_CONFIG}" "${INSTALL_DIR}/config.yaml"
-  rm -f "${SAVED_CONFIG}"
-  echo "    kept existing ${INSTALL_DIR}/config.yaml (new keys use built-in defaults)"
-fi
-
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}"
 
 echo "==> Creating venv and installing Python deps"
 sudo -u "${SERVICE_USER}" python3 -m venv "${INSTALL_DIR}/.venv"
 sudo -u "${SERVICE_USER}" "${INSTALL_DIR}/.venv/bin/pip" install --upgrade pip
 sudo -u "${SERVICE_USER}" "${INSTALL_DIR}/.venv/bin/pip" install "${INSTALL_DIR}"
+
+if [[ -n "${SAVED_CONFIG}" ]]; then
+  echo "==> Merging previous config.yaml (your values win; new keys are added)"
+  # After rsync the shipped file is in place; fold the saved user file over it.
+  SHIPPED_CONFIG="$(mktemp)"
+  cp "${INSTALL_DIR}/config.yaml" "${SHIPPED_CONFIG}"
+  "${INSTALL_DIR}/.venv/bin/python" "${INSTALL_DIR}/scripts/merge-config.py" \
+    "${SHIPPED_CONFIG}" "${SAVED_CONFIG}" "${INSTALL_DIR}/config.yaml"
+  chown "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}/config.yaml"
+  rm -f "${SAVED_CONFIG}" "${SHIPPED_CONFIG}"
+fi
 
 echo "==> Installing panel-on + clock systemd units (Lite / kmsdrm)"
 chmod 0755 "${INSTALL_DIR}/scripts/panel-on.sh"
