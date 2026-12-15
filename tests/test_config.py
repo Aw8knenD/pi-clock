@@ -9,6 +9,7 @@ from bedside_clock.config import (
     is_night,
     load_config,
     map_touch,
+    normalize_dim_factor,
     normalize_rotate,
     parse_hhmm,
 )
@@ -35,6 +36,13 @@ class NightModeTests(unittest.TestCase):
 
     def test_disabled(self) -> None:
         self.assertFalse(is_night(23 * 60, "22:00", "07:00", False))
+
+    def test_dim_factor(self) -> None:
+        self.assertEqual(normalize_dim_factor(0.25), 0.25)
+        self.assertEqual(normalize_dim_factor("0,25"), 0.25)
+        self.assertEqual(normalize_dim_factor(2), 1.0)
+        self.assertEqual(normalize_dim_factor("dim"), 0.45)
+        self.assertEqual(normalize_dim_factor(None), 0.45)
 
     def test_load_repo_config(self) -> None:
         root = Path(__file__).resolve().parent.parent

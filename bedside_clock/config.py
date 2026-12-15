@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+log = logging.getLogger(__name__)
 
 DEFAULTS: dict[str, Any] = {
     "display": {
@@ -148,7 +151,21 @@ def load_config(path: Path | str | None = None) -> dict[str, Any]:
         raise ValueError("Config root must be a mapping")
     merged = _deep_merge(cfg, raw)
     merged["display"]["rotate"] = normalize_rotate(merged["display"].get("rotate", 0))
+    merged["night_mode"]["dim_factor"] = normalize_dim_factor(
+        merged["night_mode"].get("dim_factor")
+    )
     return merged
+
+
+def normalize_dim_factor(value: Any) -> float:
+    """0.0–1.0; accepts a comma decimal ("0,25") since YAML reads that as text."""
+    default = DEFAULTS["night_mode"]["dim_factor"]
+    try:
+        factor = float(str(value).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        log.warning("night_mode.dim_factor %r is not a number; using %s", value, default)
+        return default
+    return max(0.0, min(1.0, factor))
 
 
 def is_night(now_minutes: int, start: str, end: str, enabled: bool) -> bool:
