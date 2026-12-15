@@ -15,6 +15,8 @@ import pygame
 
 from bedside_clock.backlight import Backlight
 from bedside_clock.config import is_night, load_config, map_touch, normalize_rotate
+from bedside_clock.fb1 import blit_to_fb, find_panel_fb
+from bedside_clock.touch_linux import TouchTapReader
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +66,7 @@ class BedsideClock:
         self.fullscreen = bool(display["fullscreen"])
         self.fps = max(1, int(display["fps"]))
         self.rotate = normalize_rotate(display.get("rotate", 0))
+        self.driver = str(display.get("driver", "fb1")).lower()
 
         bl = config["backlight"]
         self.backlight = Backlight(
@@ -81,16 +84,13 @@ class BedsideClock:
         self._last_second = -1
         self._was_night: bool | None = None
         self._peeking = False
+        self.fb_path: Path | None = None
+        self.touch_reader: TouchTapReader | None = None
+        self.screen: pygame.Surface | None = None
 
-        pygame.init()
-        pygame.mouse.set_visible(False)
-        flags = 0
-        if self.fullscreen:
-            flags |= pygame.FULLSCREEN
-        self.screen = pygame.display.set_mode((self.width, self.height), flags)
+        self._init_display()
         # Draw upright into canvas; rotate onto the panel for stand orientation.
         self.canvas = pygame.Surface((self.width, self.height))
-        pygame.display.set_caption("Bedside Clock")
         self.clock = pygame.time.Clock()
         if self.rotate:
             log.info("Display rotate=%s° (stand orientation)", self.rotate)
@@ -99,6 +99,41 @@ class BedsideClock:
         self.time_font = _load_font(fonts.get("time_font", ""), int(fonts["time_size"]))
         self.date_font = _load_font(fonts.get("date_font", "") or fonts.get("time_font", ""), int(fonts["date_size"]))
         self.ampm_font = _load_font(fonts.get("date_font", "") or fonts.get("time_font", ""), int(fonts["ampm_size"]))
+
+    def _init_display(self) -> None:
+        """Open kmsdrm window or software+fb1 path (LCD F on Lite)."""
+        if self.driver in ("fb1", "framebuffer", "auto"):
+            try:
+                self.fb_path = find_panel_fb()
+                os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+                os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+                pygame.init()
+                pygame.display.set_mode((1, 1))
+                self.touch_reader = TouchTapReader()
+                log.info("Display driver=fb1 path=%s", self.fb_path)
+                return
+            except Exception as exc:
+                if self.driver != "auto":
+                    raise RuntimeError(
+                        f"fb1 display init failed: {exc}. "
+                        "Is /dev/fb1 present and panel-on.sh run?"
+                    ) from exc
+                log.warning("fb1 init failed (%s); trying kmsdrm", exc)
+
+        os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")
+        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+        pygame.init()
+        flags = pygame.FULLSCREEN if self.fullscreen else 0
+        try:
+            self.screen = pygame.display.set_mode((self.width, self.height), flags)
+        except pygame.error as exc:
+            raise RuntimeError(
+                f"kmsdrm set_mode failed: {exc}. Try display.driver: fb1 in config.yaml"
+            ) from exc
+        pygame.mouse.set_visible(False)
+        pygame.display.set_caption("Bedside Clock")
+        self.driver = "kmsdrm"
+        log.info("Display driver=kmsdrm %sx%s", self.width, self.height)
 
     def _night_active(self, now: datetime) -> bool:
         night = self.cfg["night_mode"]
@@ -193,11 +228,15 @@ class BedsideClock:
             2,
         )
 
+        frame = self.canvas
         if self.rotate == 180:
-            self.screen.blit(pygame.transform.rotate(self.canvas, 180), (0, 0))
-        else:
-            self.screen.blit(self.canvas, (0, 0))
-        pygame.display.flip()
+            frame = pygame.transform.rotate(self.canvas, 180)
+
+        if self.fb_path is not None:
+            blit_to_fb(frame, self.fb_path)
+        elif self.screen is not None:
+            self.screen.blit(frame, (0, 0))
+            pygame.display.flip()
 
     def _touch_pos(self, event: pygame.event.Event) -> tuple[float, float] | None:
         if event.type == pygame.MOUSEBUTTONDOWN:
@@ -209,8 +248,16 @@ class BedsideClock:
             return None
         return map_touch(x, y, self.width, self.height, self.rotate)
 
+    def _note_tap(self) -> None:
+        if self.peek_seconds > 0:
+            self.peek_until = time.monotonic() + self.peek_seconds
+            self._peeking = False
+
     def _handle_events(self) -> bool:
         """Return False to quit."""
+        if self.touch_reader is not None and self.touch_reader.poll():
+            self._note_tap()
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
@@ -218,28 +265,27 @@ class BedsideClock:
                 if event.key in (pygame.K_ESCAPE, pygame.K_q):
                     return False
             if event.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
-                # Remap into upright layout space (hot-corners / gestures later).
                 _ = self._touch_pos(event)
-                if self.peek_seconds > 0:
-                    self.peek_until = time.monotonic() + self.peek_seconds
-                    # Force backlight refresh on next draw
-                    self._peeking = False
+                self._note_tap()
         return True
 
     def run(self) -> int:
         self._apply_backlight(False, False)
         running = True
-        while running:
-            running = self._handle_events()
-            now = datetime.now()
-            # Redraw at least each second, or when peek state may expire
-            second = now.second
-            peeking = self._peeking_now()
-            if second != self._last_second or peeking != self._peeking:
-                self._draw(now)
-                self._last_second = second
-            self.clock.tick(self.fps)
-        pygame.quit()
+        try:
+            while running:
+                running = self._handle_events()
+                now = datetime.now()
+                second = now.second
+                peeking = self._peeking_now()
+                if second != self._last_second or peeking != self._peeking:
+                    self._draw(now)
+                    self._last_second = second
+                self.clock.tick(self.fps)
+        finally:
+            if self.touch_reader is not None:
+                self.touch_reader.close()
+            pygame.quit()
         return 0
 
 

@@ -16,6 +16,9 @@ DEFAULTS: dict[str, Any] = {
         "fps": 5,
         # Screen rotation in degrees: 0 or 180 (for stand orientation).
         "rotate": 0,
+        # fb1 = RGB565 blit to Waveshare LCD (F) (recommended on OS Lite).
+        # kmsdrm = SDL KMS window; auto = try fb1 then kmsdrm.
+        "driver": "fb1",
     },
     "appearance": {
         "day": {

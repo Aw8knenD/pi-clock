@@ -8,6 +8,7 @@ modprobe panel-mipi-dbi 2>/dev/null || true
 
 for b in /sys/class/backlight/*; do
   [ -e "$b/brightness" ] || continue
+  # bl_power: 0 = backlight power on (Waveshare LCD F often boots blank without this)
   echo 0 > "$b/bl_power" 2>/dev/null || true
   if [ -r "$b/max_brightness" ]; then
     cat "$b/max_brightness" > "$b/brightness" 2>/dev/null || true

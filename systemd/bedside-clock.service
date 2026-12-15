@@ -8,11 +8,10 @@ Wants=time-sync.target bedside-panel-on.service
 Type=simple
 User=pi
 Group=pi
-# Direct KMS/DRM on Raspberry Pi OS Lite (no X11).
-# Prefer the SPI panel DRM node (card0) over HDMI/vc4.
-Environment=SDL_VIDEODRIVER=kmsdrm
+# Access DRM/fb/input without relying on login sessions for supplementary groups.
+SupplementaryGroups=video input render
+Environment=SDL_VIDEODRIVER=dummy
 Environment=SDL_AUDIODRIVER=dummy
-Environment=SDL_KMSDRM_DEVICE_INDEX=0
 Environment=BEDSIDE_CLOCK_CONFIG=/opt/bedside-clock/config.yaml
 WorkingDirectory=/opt/bedside-clock
 ExecStartPre=+/opt/bedside-clock/scripts/panel-on.sh

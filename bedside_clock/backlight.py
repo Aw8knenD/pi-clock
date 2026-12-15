@@ -66,6 +66,13 @@ class Backlight:
             return
         level = _clamp(int(round(percent / 100 * self.max_value)), 0, self.max_value)
         try:
+            # Unblank gpio-backlight power when raising level (LCD F).
+            bl_power = self.path.parent / "bl_power"
+            if level > 0 and bl_power.exists():
+                try:
+                    bl_power.write_text("0\n", encoding="ascii")
+                except OSError:
+                    pass
             self.path.write_text(f"{level}\n", encoding="ascii")
         except OSError as exc:
             log.warning("Failed to set backlight %s: %s", self.path, exc)

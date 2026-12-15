@@ -12,6 +12,9 @@ display:
   # Stand orientation: 0 = default, 180 = upside-down mount / flipped stand.
   # Touch coordinates are remapped to match. (Only 0 and 180 are supported.)
   rotate: 0
+  # fb1 = direct RGB565 to /dev/fb1 (reliable on LCD F + Lite).
+  # kmsdrm = SDL fullscreen; auto = try fb1 then kmsdrm.
+  driver: fb1
 
 # Local timezone is taken from the OS (set with `timedatectl` / raspi-config).
 # Occasional Wi‑Fi is enough for systemd-timesyncd / NTP.
