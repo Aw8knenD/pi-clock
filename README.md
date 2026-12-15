@@ -2,36 +2,37 @@
 
 Fullscreen Python clock for a nightstand Pi: large time and date, warm dim night mode, starts on boot. Occasional Wi‑Fi is enough for NTP. No Docker, no NAS — just the Pi, the panel, and this app.
 
+Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lite (Trixie/Bookworm)**. No desktop — pygame draws via **KMS/DRM**.
+
 ## What you get
 
-- **480×320** fullscreen UI sized for Waveshare 3.5″ HDMI/SPI LCDs
+- **480×320** fullscreen UI (landscape) for the Waveshare 3.5″ panel
 - **12- or 24-hour** time, weekday + date
 - **Night mode** (default 22:00–07:00): warmer colors, software dim, optional backlight drop
 - **Tap to peek**: brief day brightness when you touch the panel
-- **systemd** unit so it comes up with the desktop
+- **`display.rotate: 180`** for upside-down stand mounts
+- **systemd** unit on `multi-user.target` (Lite)
 
 ## Hardware
 
 | Piece | Notes |
 | --- | --- |
-| Raspberry Pi 3B | Pi OS Bookworm or Bullseye with desktop |
-| Waveshare 3.5″ LCD | 480×320; install Waveshare’s LCD driver first |
-| Power | Official 5V supply; keep the panel cable seated |
+| Raspberry Pi 3B | OS Lite 64-bit (Trixie recommended) |
+| Waveshare 3.5″ LCD **(F)** | ST7796S + GT911 capacitive touch |
+| Power | Official 5V / 2.5A supply |
 
-### Waveshare panel driver
+### 1. Confirm the panel before installing the clock
 
-Follow Waveshare’s guide for your exact 3.5″ model (SPI or HDMI). Typical SPI flow on Raspberry Pi OS:
+SSH into the Pi and run:
 
 ```bash
-sudo apt update
-sudo apt install -y git
-git clone https://github.com/waveshare/LCD-show.git
-cd LCD-show
-# Pick the script that matches your panel, e.g.:
-sudo ./LCD35-show
+hostnamectl
+ls -l /dev/dri /dev/fb* 2>/dev/null
+ls /sys/class/backlight 2>/dev/null
+libinput list-devices 2>/dev/null | head -40
 ```
 
-That reboot configures the framebuffer/X rotation for 480×320. Confirm the desktop fills the panel before installing the clock.
+You want a DRM device (`/dev/dri/card*`) and ideally a backlight + touch device. If the LCD is blank or still only HDMI, bring up the **LCD (F)** overlays first (Waveshare’s LCD F wiki, or the same `mipi-dbi-spi` / `goodix` path PiWalletSV Pro uses). Do **not** use old `LCD35-show` scripts meant for other 3.5″ models unless Waveshare’s F guide says so.
 
 Set timezone (clock uses the OS local time):
 
@@ -40,37 +41,34 @@ sudo timedatectl set-timezone America/Los_Angeles   # your zone
 sudo timedatectl set-ntp true
 ```
 
-Wi‑Fi can be intermittent; `systemd-timesyncd` will correct the clock when the Pi is online.
-
-## Install on the Pi
-
-1. In Cursor, create a GitHub/Origin repository for this project (use the **Create repo** control on the agent/project view if you have not already).
-2. Copy the clone URL from that repo page.
-3. On the Pi (user with `sudo`):
+### 2. Install the clock
 
 ```bash
-cd /home/pi
-git clone YOUR_REPO_URL bedside-clock
+cd ~
+git clone https://github.com/Aw8knenD/pi-clock.git bedside-clock
 cd bedside-clock
 sudo ./scripts/install.sh
-sudo ./scripts/disable-screensaver.sh
+# Log out/in or reboot so video/input groups apply
+sudo reboot
+```
+
+After reboot:
+
+```bash
 sudo systemctl start bedside-clock
-```
-
-Replace `YOUR_REPO_URL` with the HTTPS or SSH URL from the repo you created (for example `https://github.com/you/bedside-clock.git`).
-
-The app lives in `/opt/bedside-clock`. Enable/start:
-
-```bash
-sudo systemctl enable --now bedside-clock
 sudo systemctl status bedside-clock
-```
-
-Logs:
-
-```bash
 journalctl -u bedside-clock -f
 ```
+
+Manual smoke test (on the Pi console / SSH):
+
+```bash
+cd /opt/bedside-clock
+sudo -u pi env SDL_VIDEODRIVER=kmsdrm SDL_AUDIODRIVER=dummy \
+  /opt/bedside-clock/.venv/bin/bedside-clock -v
+```
+
+(`disable-screensaver.sh` is only for desktop images — skip it on Lite.)
 
 ## Configure
 

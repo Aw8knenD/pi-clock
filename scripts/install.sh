@@ -22,7 +22,12 @@ apt-get install -y -qq \
   libsdl2-2.0-0 \
   libsdl2-image-2.0-0 \
   libsdl2-mixer-2.0-0 \
-  libsdl2-ttf-2.0-0
+  libsdl2-ttf-2.0-0 \
+  libegl1 \
+  libgbm1 \
+  libdrm2 \
+  libinput-tools \
+  libglib2.0-0
 
 echo "==> Copying app to ${INSTALL_DIR}"
 mkdir -p "${INSTALL_DIR}"
@@ -47,10 +52,13 @@ sudo -u "${SERVICE_USER}" python3 -m venv "${INSTALL_DIR}/.venv"
 sudo -u "${SERVICE_USER}" "${INSTALL_DIR}/.venv/bin/pip" install --upgrade pip
 sudo -u "${SERVICE_USER}" "${INSTALL_DIR}/.venv/bin/pip" install "${INSTALL_DIR}"
 
-echo "==> Installing systemd unit"
+echo "==> Installing systemd unit (Lite / multi-user, kmsdrm)"
 sed "s/User=pi/User=${SERVICE_USER}/; s/Group=pi/Group=${SERVICE_USER}/; s|/home/pi/|/home/${SERVICE_USER}/|g" \
   "${INSTALL_DIR}/systemd/bedside-clock.service" \
   > /etc/systemd/system/bedside-clock.service
+
+# Allow the service user to open DRM/input devices for fullscreen + touch.
+usermod -aG video,render,input "${SERVICE_USER}" 2>/dev/null || usermod -aG video,input "${SERVICE_USER}" || true
 
 systemctl daemon-reload
 systemctl enable bedside-clock.service
@@ -61,9 +69,10 @@ if systemctl list-unit-files | grep -q '^systemd-timesyncd'; then
 fi
 
 echo
-echo "Installed. Start now with:"
+echo "Installed for Raspberry Pi OS Lite (SDL kmsdrm)."
+echo "Log out/in (or reboot) so group membership video/input applies, then:"
 echo "  sudo systemctl start bedside-clock"
-echo "Or reboot — the clock starts with the graphical target."
+echo "  sudo systemctl status bedside-clock"
 echo
 echo "Edit settings: ${INSTALL_DIR}/config.yaml"
 echo "Then: sudo systemctl restart bedside-clock"
