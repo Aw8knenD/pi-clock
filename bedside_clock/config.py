@@ -10,12 +10,12 @@ import yaml
 
 DEFAULTS: dict[str, Any] = {
     "display": {
-        "width": 320,
-        "height": 480,
+        "width": 480,
+        "height": 320,
         "fullscreen": True,
         "fps": 5,
-        # Screen rotation in degrees: 0 or 180 (for stand orientation).
-        "rotate": 0,
+        # Map logical UI onto the LCD (F) portrait framebuffer: 90 or 270 for landscape.
+        "rotate": 90,
         # fb1 = RGB565 blit to Waveshare LCD (F) (recommended on OS Lite).
         # kmsdrm = SDL KMS window; auto = try fb1 then kmsdrm.
         "driver": "fb1",
@@ -82,13 +82,13 @@ def parse_hhmm(value: str) -> int:
 
 
 def normalize_rotate(value: Any) -> int:
-    """Accept 0 or 180 (also 0/180 as strings)."""
+    """Accept 0, 90, 180, or 270."""
     try:
-        degrees = int(value)
+        degrees = int(value) % 360
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"display.rotate must be 0 or 180, got {value!r}") from exc
-    if degrees not in (0, 180):
-        raise ValueError(f"display.rotate must be 0 or 180, got {degrees}")
+        raise ValueError(f"display.rotate must be 0/90/180/270, got {value!r}") from exc
+    if degrees not in (0, 90, 180, 270):
+        raise ValueError(f"display.rotate must be 0/90/180/270, got {degrees}")
     return degrees
 
 
@@ -99,9 +99,20 @@ def map_touch(
     height: int,
     rotate: int,
 ) -> tuple[float, float]:
-    """Map raw display touch coords into upright (rotate=0) layout space."""
+    """Map raw panel/fb touch coords into logical (pre-rotate) layout space.
+
+    ``width``/``height`` are the logical UI size. ``x``/``y`` are physical
+    framebuffer coordinates (LCD F native is typically 320×480).
+    """
+    if rotate == 0:
+        return x, y
+    if rotate == 90:
+        # Logical 480×320 drawn with 90° CCW onto 320×480 fb
+        return (width - 1) - y, x
     if rotate == 180:
         return (width - 1) - x, (height - 1) - y
+    if rotate == 270:
+        return y, (height - 1) - x
     return x, y
 
 

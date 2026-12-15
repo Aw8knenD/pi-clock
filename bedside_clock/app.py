@@ -229,8 +229,9 @@ class BedsideClock:
         )
 
         frame = self.canvas
-        if self.rotate == 180:
-            frame = pygame.transform.rotate(self.canvas, 180)
+        if self.rotate:
+            # pygame rotates counter-clockwise; 90/270 turn landscape UI into 320×480 fb
+            frame = pygame.transform.rotate(self.canvas, self.rotate)
 
         if self.fb_path is not None:
             blit_to_fb(frame, self.fb_path)

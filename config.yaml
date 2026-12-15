@@ -1,17 +1,16 @@
-# Bedside clock — Waveshare 3.5″ LCD (F) on Raspberry Pi 3B (native 320×480)
+# Bedside clock — Waveshare 3.5″ LCD (F) on Raspberry Pi 3B
 
 display:
-  # LCD (F) native portrait is 320×480. Use landscape 480×320 with rotate
-  # only after you confirm orientation on the stand; start with native:
-  width: 320
-  height: 480
+  # Logical landscape UI. The LCD (F) framebuffer is still 320×480 portrait;
+  # rotate 90 (or 270) maps landscape onto the panel.
+  width: 480
+  height: 320
   # Use pygame fullscreen. Set false for windowed debugging on a desktop.
   fullscreen: true
   # Frames per second (low is fine for a clock and saves CPU).
   fps: 5
-  # Stand orientation: 0 = default, 180 = upside-down mount / flipped stand.
-  # Touch coordinates are remapped to match. (Only 0 and 180 are supported.)
-  rotate: 0
+  # 90 = landscape (default). 270 = landscape flipped. 0/180 = portrait.
+  rotate: 90
   # fb1 = direct RGB565 to /dev/fb1 (reliable on LCD F + Lite).
   # kmsdrm = SDL fullscreen; auto = try fb1 then kmsdrm.
   driver: fb1
@@ -58,10 +57,9 @@ fonts:
   # Leave empty to use bundled DejaVu / pygame default fallbacks.
   time_font: ""
   date_font: ""
-  # Sized for 320×480 portrait; bump time_size if you switch to landscape 480×320
-  time_size: 96
-  date_size: 22
-  ampm_size: 28
+  time_size: 118
+  date_size: 28
+  ampm_size: 36
 
 time_format:
   # 12 or 24
