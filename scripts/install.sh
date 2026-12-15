@@ -41,7 +41,8 @@ apt-get install -y -qq \
   libgbm1 \
   libdrm2 \
   libinput-tools \
-  libglib2.0-0
+  libglib2.0-0 \
+  rfkill
 
 echo "==> Copying app to ${INSTALL_DIR}"
 mkdir -p "${INSTALL_DIR}"
@@ -86,6 +87,19 @@ sed "s/User=pi/User=${SERVICE_USER}/; s/Group=pi/Group=${SERVICE_USER}/; s|/home
 
 # Allow the service user to open DRM/input devices for fullscreen + touch.
 usermod -aG video,render,input "${SERVICE_USER}" 2>/dev/null || usermod -aG video,input "${SERVICE_USER}" || true
+
+echo "==> Installing Wi‑Fi gesture helper"
+# Root-owned copy: the app dir is owned by the service user, so sudo must not point there.
+install -m 0755 -o root -g root "${INSTALL_DIR}/scripts/bedside-wifi" /usr/local/sbin/bedside-wifi
+SUDOERS_TMP="$(mktemp)"
+printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-wifi on, /usr/local/sbin/bedside-wifi off\n' \
+  "${SERVICE_USER}" > "${SUDOERS_TMP}"
+if visudo -cf "${SUDOERS_TMP}" >/dev/null; then
+  install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/bedside-clock
+else
+  echo "    sudoers rule failed validation; Wi‑Fi gesture will not be able to switch radios" >&2
+fi
+rm -f "${SUDOERS_TMP}"
 
 # Ensure panel-mipi-dbi is loaded (modalias alone may not pull it in).
 install -d -m 0755 /etc/modules-load.d

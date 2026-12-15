@@ -11,7 +11,7 @@ Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lit
 - **Night mode** (default 22:00–07:00): warmer colors, software dim, optional backlight drop
 - **Tap to peek**: brief day brightness when you touch the panel
 - **`display.rotate`** (`90`/`270` landscape, `0`/`180` portrait) for your stand
-- **Hidden corner gesture** (hold + 3 taps) — currently opens a 5‑second test screen; later this becomes the wallet-mode switch
+- **Hidden corner gestures** (hold + 3 taps): bottom-right opens a 5‑second test screen (later the wallet-mode switch); top-left toggles Wi‑Fi and shows the Pi’s IP
 - **systemd** unit on `multi-user.target` (Lite)
 
 ## Hardware
@@ -92,6 +92,7 @@ Useful knobs:
 | `touch.peek_seconds` | Tap brightens for N seconds (`0` = off) |
 | `touch.swap_xy` / `invert_x` / `invert_y` | Fix touch axes if `--touch-test` shows taps landing wrong |
 | `gesture.*` | Hot corner, hold time, tap count, test-screen length |
+| `wifi.*` | Wi‑Fi gesture corner, auto-off minutes, status-screen time |
 
 LCD (F)’s framebuffer is native **320×480 portrait**. The clock draws a **480×320 landscape** UI and rotates it onto the panel (`rotate: 270` by default). If landscape looks upside-down on your stand, use `90`. For portrait, set `width: 320`, `height: 480`, and `rotate: 0` (or `180`).
 
@@ -101,6 +102,8 @@ display:
   height: 320
   rotate: 270    # or 90
 ```
+
+Then `sudo systemctl restart bedside-clock`.
 
 ## Hidden mode-switch gesture (dummy run)
 
@@ -123,9 +126,20 @@ sudo -u "$USER" env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
   /opt/bedside-clock/.venv/bin/bedside-clock --touch-test -v
 ```
 
-A crosshair follows each touch and the hot corner is outlined. If the crosshair is mirrored or on the wrong axis, toggle `touch.invert_x`, `touch.invert_y` or `touch.swap_xy` in `/opt/bedside-clock/config.yaml` and try again. Ctrl+C to exit, then `sudo systemctl start bedside-clock`.
+A crosshair follows each touch and the hot corners are outlined. If the crosshair is mirrored or on the wrong axis, toggle `touch.invert_x`, `touch.invert_y` or `touch.swap_xy` in `/opt/bedside-clock/config.yaml` and try again. Ctrl+C to exit, then `sudo systemctl start bedside-clock`.
 
-Then `sudo systemctl restart bedside-clock`.
+## Wi‑Fi gesture (top-left)
+
+The same hold + 3 taps in the **top-left corner** toggles the Wi‑Fi radio:
+
+- **Off → on:** a status screen shows `pi-clock.local` and the Pi’s IP so you can SSH in. Wi‑Fi turns itself off again after `wifi.on_minutes` (default 30; `0` = stay on), and the clock shows a small `Wi‑Fi · N min` in the top-left meanwhile. NTP syncs automatically while it’s on.
+- **On → off:** blocks the radio immediately.
+
+Tap anywhere to close the status screen. The radio state survives reboots, so the gesture is also how you go “radios off” day to day.
+
+`install.sh` puts a root-owned helper at `/usr/local/sbin/bedside-wifi` and a sudo rule (`/etc/sudoers.d/bedside-clock`) that lets the clock run only `bedside-wifi on` / `off`. You can use it by hand too: `sudo bedside-wifi off`.
+
+Turn radios off with the gesture, `sudo bedside-wifi off`, or `sudo rfkill block wifi` — **not** `dtoverlay=disable-wifi` in `config.txt`, which removes the radio until you edit the file and reboot. Bluetooth isn’t touched; to turn it off for good add `dtoverlay=disable-bt` to `/boot/firmware/config.txt`.
 
 If backlight does not dim, find a writable brightness node and point config at it:
 
@@ -166,7 +180,7 @@ bedside_clock/     # pygame UI, fb1 output, touch reader, corner gesture, backli
 config.yaml        # Defaults for 480×320 Waveshare LCD (F)
 run_clock.py       # Entry point
 systemd/           # bedside-panel-on + bedside-clock services
-scripts/           # install, panel-on
+scripts/           # install, panel-on, bedside-wifi helper
 tests/             # Night mode, rotation, gesture, touch scaling
 ```
 

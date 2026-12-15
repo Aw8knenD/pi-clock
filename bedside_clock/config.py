@@ -62,6 +62,13 @@ DEFAULTS: dict[str, Any] = {
         "taps": 3,
         "test_screen_seconds": 5,
     },
+    "wifi": {
+        "gesture_enabled": True,
+        "corner": "top_left",
+        "interface": "wlan0",
+        "on_minutes": 30,
+        "status_seconds": 20,
+    },
     "fonts": {
         "time_font": "",
         "date_font": "",

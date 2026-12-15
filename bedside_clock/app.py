@@ -6,6 +6,7 @@ import argparse
 import logging
 import math
 import os
+import socket
 import sys
 import time
 from datetime import datetime
@@ -19,6 +20,7 @@ from bedside_clock.config import is_night, load_config, map_touch, normalize_rot
 from bedside_clock.fb1 import blit_to_fb, find_panel_fb
 from bedside_clock.gesture import CornerGesture, GestureConfig
 from bedside_clock.touch_linux import TouchReader
+from bedside_clock.wifi import WifiControl
 
 log = logging.getLogger(__name__)
 
@@ -90,13 +92,35 @@ class BedsideClock:
         self.peek_until = 0.0
 
         gesture_cfg = config["gesture"]
-        self.gesture_enabled = bool(gesture_cfg.get("enabled", True))
-        self.gesture = CornerGesture(
-            GestureConfig.from_dict(gesture_cfg), self.width, self.height
-        )
+        self.gestures: dict[str, CornerGesture] = {}
+        if bool(gesture_cfg.get("enabled", True)):
+            self.gestures["mode"] = CornerGesture(
+                GestureConfig.from_dict(gesture_cfg), self.width, self.height
+            )
         self.test_screen_seconds = float(gesture_cfg.get("test_screen_seconds", 5))
         self.mode = "clock"
         self.test_until = 0.0
+
+        wifi_cfg = config["wifi"]
+        self.wifi = WifiControl(str(wifi_cfg.get("interface", "wlan0")))
+        self.wifi_on_minutes = max(0.0, float(wifi_cfg.get("on_minutes", 30)))
+        self.wifi_status_seconds = float(wifi_cfg.get("status_seconds", 20))
+        if bool(wifi_cfg.get("gesture_enabled", True)):
+            wifi_gesture = GestureConfig.from_dict(
+                {**gesture_cfg, "corner": wifi_cfg.get("corner", "top_left")}
+            )
+            mode_gesture = self.gestures.get("mode")
+            if mode_gesture is not None and mode_gesture.cfg.corner == wifi_gesture.corner:
+                log.warning("wifi.corner matches gesture.corner; Wi‑Fi gesture disabled")
+            else:
+                self.gestures["wifi"] = CornerGesture(wifi_gesture, self.width, self.height)
+        self.wifi_target = False
+        self.wifi_off_at = 0.0
+        self.wifi_screen_until = 0.0
+        self.wifi_is_on: bool | None = None
+        self.wifi_ip: str | None = None
+        self._wifi_checked = -1e9
+        self._wifi_was_busy = False
 
         self._was_night: bool | None = None
         self._peeking = False
@@ -219,20 +243,52 @@ class BedsideClock:
             log.debug("touch down logical=(%.0f, %.0f)", x, y)
             if self.peek_seconds > 0:
                 self.peek_until = t + self.peek_seconds
-        if self.mode != "clock" or not self.gesture_enabled:
+        if self.mode == "wifi" and kind == "down":
+            self.mode = "clock"
             return
-        if kind == "down":
-            if self.gesture.on_down(x, y, t):
-                self._enter_test_mode(t)
-        elif kind == "move":
-            self.gesture.on_move(x, y, t)
-        elif kind == "up":
-            self.gesture.on_up(t)
+        if self.mode != "clock":
+            return
+        for name, gesture in self.gestures.items():
+            if kind == "down":
+                if gesture.on_down(x, y, t):
+                    self._trigger(name, t)
+            elif kind == "move":
+                gesture.on_move(x, y, t)
+            elif kind == "up":
+                gesture.on_up(t)
 
-    def _enter_test_mode(self, t: float) -> None:
-        log.info("Corner gesture recognised — showing test screen")
-        self.mode = "test"
-        self.test_until = t + self.test_screen_seconds
+    def _trigger(self, name: str, t: float) -> None:
+        if name == "mode":
+            log.info("Mode gesture recognised — showing test screen")
+            self.mode = "test"
+            self.test_until = t + self.test_screen_seconds
+        elif name == "wifi":
+            self._toggle_wifi(t)
+
+    def _toggle_wifi(self, t: float) -> None:
+        turn_on = not self.wifi.is_on()
+        log.info("Wi‑Fi gesture recognised — turning Wi‑Fi %s", "on" if turn_on else "off")
+        self.wifi_target = turn_on
+        self.wifi.set_enabled(turn_on)
+        self.wifi_off_at = t + self.wifi_on_minutes * 60 if turn_on and self.wifi_on_minutes else 0.0
+        self.mode = "wifi"
+        self.wifi_screen_until = t + self.wifi_status_seconds
+        self._wifi_checked = -1e9
+
+    def _refresh_wifi(self, t: float) -> None:
+        busy = self.wifi.busy
+        if self._wifi_was_busy and not busy:
+            self._wifi_checked = -1e9
+        self._wifi_was_busy = busy
+        interval = 1.0 if self.mode == "wifi" else 5.0
+        if t - self._wifi_checked < interval:
+            return
+        self._wifi_checked = t
+        self.wifi_is_on = self.wifi.is_on()
+        self.wifi_ip = self.wifi.ip() if self.mode == "wifi" and self.wifi_is_on else None
+
+    def _wifi_minutes_left(self, t: float) -> int:
+        return max(0, math.ceil((self.wifi_off_at - t) / 60)) if self.wifi_off_at else 0
 
     def _handle_events(self) -> bool:
         """Return False to quit."""
@@ -315,11 +371,19 @@ class BedsideClock:
             2,
         )
 
-        self._draw_gesture_feedback(colors["accent"], t)
+        if self.wifi_off_at and self.wifi_is_on:
+            label = self.small_font.render(
+                f"Wi‑Fi · {self._wifi_minutes_left(t)} min", True, colors["date"]
+            )
+            self.canvas.blit(label, (10, 8))
+
+        for gesture in self.gestures.values():
+            self._draw_gesture_feedback(gesture, colors["accent"], t)
         self._present()
 
-    def _draw_gesture_feedback(self, color: tuple[int, int, int], t: float) -> None:
-        g = self.gesture
+    def _draw_gesture_feedback(
+        self, g: CornerGesture, color: tuple[int, int, int], t: float
+    ) -> None:
         if g.state == g.IDLE:
             return
         x0, y0, x1, y1 = g.rect
@@ -351,11 +415,44 @@ class BedsideClock:
         self.canvas.blit(count, count.get_rect(center=(cx, int(self.height * 0.70))))
         self._present()
 
+    def _wifi_lines(self, t: float) -> tuple[str, list[str]]:
+        verb = "on" if self.wifi_target else "off"
+        if self.wifi.busy:
+            return f"Turning Wi‑Fi {verb}…", []
+        if self.wifi.error:
+            return "Wi‑Fi switch failed", [self.wifi.error[:44], "Run install.sh again"]
+        if not self.wifi_is_on:
+            if self.wifi_target:
+                return "Wi‑Fi still off", ["Radio is blocked (check config.txt)"]
+            return "Wi‑Fi off", ["Repeat the gesture to turn it on"]
+        host = socket.gethostname()
+        lines = [f"{host}.local  {self.wifi_ip}" if self.wifi_ip else "Connecting…"]
+        if self.wifi_off_at:
+            lines.append(f"Turns off in {self._wifi_minutes_left(t)} min")
+        else:
+            lines.append("Repeat the gesture to turn it off")
+        return "Wi‑Fi on", lines
+
+    def _draw_wifi(self, t: float) -> None:
+        remaining = max(0, math.ceil(self.wifi_screen_until - t))
+        title, lines = self._wifi_lines(t)
+        self.canvas.fill((14, 22, 34))
+        cx = self.width // 2
+        title_surf = self.date_font.render(title, True, (230, 238, 245))
+        self.canvas.blit(title_surf, title_surf.get_rect(center=(cx, int(self.height * 0.24))))
+        for i, line in enumerate(lines):
+            surf = self.small_font.render(line, True, (160, 190, 215))
+            self.canvas.blit(surf, surf.get_rect(center=(cx, int(self.height * (0.46 + i * 0.13)))))
+        foot = self.small_font.render(f"Tap to close · {remaining}", True, (100, 120, 140))
+        self.canvas.blit(foot, foot.get_rect(center=(cx, int(self.height * 0.88))))
+        self._present()
+
     def _draw_touch_test(self) -> None:
         self.canvas.fill((12, 12, 16))
-        x0, y0, x1, y1 = self.gesture.rect
-        pygame.draw.rect(self.canvas, (90, 140, 180), (x0, y0, x1 - x0, y1 - y0), 2)
-        hint = self.small_font.render("Tap anywhere. Box = hot corner.", True, (180, 190, 200))
+        for gesture in self.gestures.values():
+            x0, y0, x1, y1 = gesture.rect
+            pygame.draw.rect(self.canvas, (90, 140, 180), (x0, y0, x1 - x0, y1 - y0), 2)
+        hint = self.small_font.render("Tap anywhere. Boxes = hot corners.", True, (180, 190, 200))
         self.canvas.blit(hint, hint.get_rect(center=(self.width // 2, 24)))
         if self.last_touch is not None:
             x, y, kind = self.last_touch
@@ -371,15 +468,17 @@ class BedsideClock:
     def _frame_key(self, now: datetime, t: float) -> tuple:
         if self.mode == "test":
             return ("test", math.ceil(self.test_until - t))
-        g = self.gesture
-        return (
-            "clock",
-            now.second,
-            self._peeking_now(),
-            g.state,
-            round(g.progress(t) * 10),
-            g.taps,
+        if self.mode == "wifi":
+            return (
+                "wifi",
+                math.ceil(self.wifi_screen_until - t),
+                self._wifi_lines(t),
+            )
+        gestures = tuple(
+            (g.state, round(g.progress(t) * 10), g.taps) for g in self.gestures.values()
         )
+        wifi = (self.wifi_is_on, self._wifi_minutes_left(t))
+        return ("clock", now.second, self._peeking_now(), gestures, wifi)
 
     def run(self) -> int:
         self._apply_backlight(False, False)
@@ -389,14 +488,25 @@ class BedsideClock:
                 running = self._handle_events()
                 t = time.monotonic()
                 now = datetime.now()
-                self.gesture.tick(t)
+                for gesture in self.gestures.values():
+                    gesture.tick(t)
                 if self.mode == "test" and t >= self.test_until:
                     log.info("Test screen timeout — back to clock")
                     self.mode = "clock"
+                if self.mode == "wifi" and t >= self.wifi_screen_until:
+                    self.mode = "clock"
+                if self.wifi_off_at and t >= self.wifi_off_at:
+                    log.info("Wi‑Fi on-time elapsed — turning Wi‑Fi off")
+                    self.wifi_off_at = 0.0
+                    self.wifi_target = False
+                    self.wifi.set_enabled(False)
+                self._refresh_wifi(t)
                 key = self._frame_key(now, t)
                 if key != self._last_frame_key:
                     if self.mode == "test":
                         self._draw_test(t)
+                    elif self.mode == "wifi":
+                        self._draw_wifi(t)
                     else:
                         self._draw_clock(now, t)
                     self._last_frame_key = key

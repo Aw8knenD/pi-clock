@@ -1,0 +1,23 @@
+#!/bin/sh
+# Root helper for the clock's Wi‑Fi gesture. Installed to /usr/local/sbin
+# (root-owned) and allowed via /etc/sudoers.d/bedside-clock for on/off only.
+set -eu
+
+case "${1:-}" in
+  on)
+    rfkill unblock wifi
+    if command -v nmcli >/dev/null 2>&1; then
+      nmcli radio wifi on
+    fi
+    ;;
+  off)
+    if command -v nmcli >/dev/null 2>&1; then
+      nmcli radio wifi off
+    fi
+    rfkill block wifi
+    ;;
+  *)
+    echo "usage: bedside-wifi on|off" >&2
+    exit 2
+    ;;
+esac

@@ -67,6 +67,16 @@ gesture:
   # Dummy run: show a test screen for this long, then return to the clock.
   test_screen_seconds: 5
 
+wifi:
+  # Same hold + taps gesture in this corner toggles the Wi‑Fi radio.
+  gesture_enabled: true
+  corner: top_left
+  interface: wlan0
+  # Turn Wi‑Fi back off automatically after this many minutes (0 = stay on).
+  on_minutes: 30
+  # How long the Wi‑Fi status screen (with the Pi's IP) stays up. Tap to close early.
+  status_seconds: 20
+
 fonts:
   # Leave empty to use bundled DejaVu / pygame default fallbacks.
   time_font: ""
