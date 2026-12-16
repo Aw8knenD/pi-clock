@@ -64,8 +64,10 @@ gesture:
   hold_seconds: 1.5
   tap_window_seconds: 3.0
   taps: 3
-  # Dummy run: show a test screen for this long, then return to the clock.
-  test_screen_seconds: 5
+  # Countdown before wallet mode starts (dummy run still returns to the clock).
+  test_screen_seconds: 10
+  # Explained on the countdown screen; real handoff will use this idle return.
+  wallet_idle_minutes: 5
 
 wifi:
   # Same hold + taps gesture in this corner toggles the Wi‑Fi radio.

@@ -63,7 +63,10 @@ DEFAULTS: dict[str, Any] = {
         "hold_seconds": 1.5,
         "tap_window_seconds": 3.0,
         "taps": 3,
-        "test_screen_seconds": 5,
+        # Countdown before wallet mode starts (dummy run returns to the clock).
+        "test_screen_seconds": 10,
+        # Shown on the countdown screen; used for the real idle return later.
+        "wallet_idle_minutes": 5,
     },
     "wifi": {
         "gesture_enabled": True,

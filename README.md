@@ -111,9 +111,9 @@ On the clock, in the **bottom-right corner as you see it**:
 
 1. **Hold** your finger there ~1.5 s — a small ring fills in. Release.
 2. Within 3 s, **tap the same corner 3 times** — dots fill per tap.
-3. A **“Mode switch OK”** test screen counts down 5 s, then the clock returns.
+3. An **“Opening wallet”** screen counts down **10 s** and explains that the bedside clock will resume after a **5‑minute idle timeout**, then the clock returns (dummy run).
 
-Lifting early, dragging out of the corner, tapping elsewhere, or waiting too long cancels silently. Later this trigger will stop the clock and launch PiWalletSV Pro instead of the test screen.
+Lifting early, dragging out of the corner, tapping elsewhere, or waiting too long cancels silently. Tune with `gesture.test_screen_seconds` and `gesture.wallet_idle_minutes`. Later this trigger will stop the clock and launch PiWalletSV Pro for real.
 
 ### Touch test
 

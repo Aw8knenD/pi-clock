@@ -97,7 +97,8 @@ class BedsideClock:
             self.gestures["mode"] = CornerGesture(
                 GestureConfig.from_dict(gesture_cfg), self.width, self.height
             )
-        self.test_screen_seconds = float(gesture_cfg.get("test_screen_seconds", 5))
+        self.test_screen_seconds = float(gesture_cfg.get("test_screen_seconds", 10))
+        self.wallet_idle_minutes = max(1, int(gesture_cfg.get("wallet_idle_minutes", 5)))
         self.mode = "clock"
         self.test_until = 0.0
 
@@ -408,16 +409,24 @@ class BedsideClock:
 
     def _draw_test(self, t: float) -> None:
         remaining = max(0, math.ceil(self.test_until - t))
+        idle = self.wallet_idle_minutes
+        idle_label = "1 minute" if idle == 1 else f"{idle} minutes"
         self.canvas.fill((10, 32, 40))
         cx = self.width // 2
-        title = self.date_font.render("Mode switch OK", True, (230, 240, 245))
-        body = self.small_font.render("Wallet mode will open here", True, (150, 190, 200))
+        title = self.date_font.render("Opening wallet", True, (230, 240, 245))
+        line1 = self.small_font.render(
+            "Bedside clock will resume", True, (150, 190, 200)
+        )
+        line2 = self.small_font.render(
+            f"after a {idle_label} idle timeout.", True, (150, 190, 200)
+        )
+        foot = self.small_font.render("Starting in", True, (150, 190, 200))
         count = self.time_font.render(str(remaining), True, (120, 200, 220))
-        foot = self.small_font.render("Back to clock in", True, (150, 190, 200))
-        self.canvas.blit(title, title.get_rect(center=(cx, int(self.height * 0.16))))
-        self.canvas.blit(body, body.get_rect(center=(cx, int(self.height * 0.28))))
-        self.canvas.blit(foot, foot.get_rect(center=(cx, int(self.height * 0.46))))
-        self.canvas.blit(count, count.get_rect(center=(cx, int(self.height * 0.70))))
+        self.canvas.blit(title, title.get_rect(center=(cx, int(self.height * 0.14))))
+        self.canvas.blit(line1, line1.get_rect(center=(cx, int(self.height * 0.30))))
+        self.canvas.blit(line2, line2.get_rect(center=(cx, int(self.height * 0.40))))
+        self.canvas.blit(foot, foot.get_rect(center=(cx, int(self.height * 0.56))))
+        self.canvas.blit(count, count.get_rect(center=(cx, int(self.height * 0.78))))
         self._present()
 
     def _wifi_lines(self, t: float) -> tuple[str, list[str]]:
