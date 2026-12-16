@@ -62,14 +62,21 @@ PY
 }
 
 stop_return_timer() {
+  # Optional arg "keep-job": do not stop bedside-return-job.service — that can
+  # be THIS process when the transient timer fires (stopping it aborts handback).
+  keep_job="${1:-}"
   systemctl stop "$RETURN_TIMER" 2>/dev/null || true
   systemctl stop "$RETURN_SERVICE" 2>/dev/null || true
   systemctl stop bedside-return-job.timer 2>/dev/null || true
-  systemctl stop bedside-return-job.service 2>/dev/null || true
+  if [ "$keep_job" != "keep-job" ]; then
+    systemctl stop bedside-return-job.service 2>/dev/null || true
+  fi
   systemctl reset-failed "$RETURN_SERVICE" 2>/dev/null || true
   systemctl reset-failed "$RETURN_TIMER" 2>/dev/null || true
-  systemctl reset-failed bedside-return-job.service 2>/dev/null || true
   systemctl reset-failed bedside-return-job.timer 2>/dev/null || true
+  if [ "$keep_job" != "keep-job" ]; then
+    systemctl reset-failed bedside-return-job.service 2>/dev/null || true
+  fi
 }
 
 timer_has_next() {
@@ -199,20 +206,27 @@ case "${1:-}" in
     ;;
   clock)
     log "switching to clock"
-    stop_return_timer
+    # keep-job: we may BE bedside-return-job.service; do not stop ourselves.
+    stop_return_timer keep-job
     stop_wallet_hard
     if systemctl is-active --quiet "$WALLET_UNIT"; then
       fail "could not stop $WALLET_UNIT"
       exit 1
     fi
     log "stopped $WALLET_UNIT"
-    sleep 0.3
+    sleep 0.5
     panel_on
     if ! systemctl start "$CLOCK_UNIT"; then
       fail "failed to start $CLOCK_UNIT"
       exit 1
     fi
-    log "started $CLOCK_UNIT"
+    # Confirm the clock unit actually came up (panel should leave the PIN screen).
+    sleep 0.5
+    if ! systemctl is-active --quiet "$CLOCK_UNIT"; then
+      fail "clock unit not active after start"
+      exit 1
+    fi
+    log "started $CLOCK_UNIT (wallet inactive, clock active)"
     clear_err
     ;;
   *)
