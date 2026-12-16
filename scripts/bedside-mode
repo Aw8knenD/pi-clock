@@ -72,34 +72,37 @@ stop_return_timer() {
   systemctl reset-failed bedside-return-job.timer 2>/dev/null || true
 }
 
+timer_has_next() {
+  # True if list-timers shows a real next elapse (not n/a / -).
+  systemctl list-timers --all --no-pager 2>/dev/null \
+    | awk -v u="$1" 'index($0, u) && $1 !~ /n\/a/ && $1 != "-" { found=1 } END { exit !found }'
+}
+
 schedule_return_timer() {
   minutes="$1"
   secs=$((minutes * 60))
   stop_return_timer
 
-  # Prefer a transient timer: reliable OnActiveSec without drop-in reload races.
-  if systemd-run \
+  # Transient timer only — static drop-ins with OnActiveSec= (empty) can leave
+  # the unit with no next elapse on some systemd builds.
+  if ! systemd-run \
       --unit=bedside-return-job \
       --on-active="${secs}s" \
       --timer-property=AccuracySec=1s \
       /usr/local/sbin/bedside-mode clock >>"$LOG" 2>&1; then
-    log "scheduled bedside-return-job for ${minutes} min (${secs}s)"
-    systemctl list-timers bedside-return-job.timer --no-pager 2>/dev/null | tee -a "$LOG" || true
-    return 0
-  fi
-
-  log "systemd-run failed — falling back to $RETURN_TIMER"
-  mkdir -p "$TIMER_DROPIN_DIR"
-  printf '%s\n' "[Timer]" "OnActiveSec=${minutes}min" "AccuracySec=1s" \
-    >"${TIMER_DROPIN_DIR}/override.conf"
-  systemctl daemon-reload
-  if systemctl start "$RETURN_TIMER"; then
-    log "scheduled $RETURN_TIMER for ${minutes} min"
-    systemctl list-timers "$RETURN_TIMER" --no-pager 2>/dev/null | tee -a "$LOG" || true
-  else
-    fail "could not schedule return timer"
+    fail "systemd-run could not schedule return (${secs}s)"
     return 1
   fi
+
+  sleep 0.3
+  next="$(systemctl list-timers --all --no-pager bedside-return-job.timer 2>/dev/null || true)"
+  log "scheduled bedside-return-job for ${minutes} min (${secs}s)"
+  log "timers: ${next}"
+  if ! timer_has_next "bedside-return-job.timer"; then
+    fail "return timer has no next elapse — handback will not run"
+    return 1
+  fi
+  return 0
 }
 
 wifi_off() {
