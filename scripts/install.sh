@@ -102,7 +102,7 @@ SUDOERS_TMP="$(mktemp)"
 {
   printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-wifi on, /usr/local/sbin/bedside-wifi off\n' \
     "${SERVICE_USER}"
-  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-mode wallet, /usr/local/sbin/bedside-mode clock\n' \
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-mode check, /usr/local/sbin/bedside-mode wallet, /usr/local/sbin/bedside-mode clock\n' \
     "${SERVICE_USER}"
 } > "${SUDOERS_TMP}"
 if visudo -cf "${SUDOERS_TMP}" >/dev/null; then
@@ -111,6 +111,8 @@ else
   echo "    sudoers rule failed validation; Wi‑Fi / wallet gestures will not work" >&2
 fi
 rm -f "${SUDOERS_TMP}"
+touch /var/log/bedside-mode.log
+chmod 0644 /var/log/bedside-mode.log
 
 # Wallet must not steal boot from the clock when both are installed.
 if systemctl list-unit-files piwallet-touch.service >/dev/null 2>&1; then

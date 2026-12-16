@@ -19,7 +19,7 @@ from bedside_clock.backlight import Backlight
 from bedside_clock.config import is_night, load_config, map_touch, normalize_rotate
 from bedside_clock.fb1 import blit_to_fb, find_panel_fb
 from bedside_clock.gesture import CornerGesture, GestureConfig
-from bedside_clock.handoff import switch_to_wallet
+from bedside_clock.handoff import last_error, switch_to_wallet
 from bedside_clock.touch_linux import TouchReader
 from bedside_clock.wifi import WifiControl
 
@@ -111,6 +111,12 @@ class BedsideClock:
         self.test_until = 0.0
         self.handoff_error = ""
         self.handoff_error_until = 0.0
+        prior = last_error(consume=True)
+        if prior:
+            log.warning("Previous wallet handoff error: %s", prior)
+            self.handoff_error = prior
+            self.mode = "handoff_error"
+            self.handoff_error_until = time.monotonic() + 12.0
 
         wifi_cfg = config["wifi"]
         self.wifi = WifiControl(str(wifi_cfg.get("interface", "wlan0")))
@@ -281,7 +287,7 @@ class BedsideClock:
     def _start_wallet_handoff(self, t: float) -> bool:
         """Launch wallet handoff. True means the run loop should exit."""
         if not self.handoff_enabled:
-            log.info("Handoff disabled — back to clock")
+            log.info("Handoff disabled (gesture.handoff: false) — back to clock")
             self.mode = "clock"
             return False
         log.info("Starting wallet handoff")
@@ -290,9 +296,10 @@ class BedsideClock:
             self.mode = "handoff"
             self._draw_handoff_wait()
             return True
+        log.warning("Wallet handoff blocked: %s", err)
         self.handoff_error = err or "handoff failed"
         self.mode = "handoff_error"
-        self.handoff_error_until = t + 8.0
+        self.handoff_error_until = t + 12.0
         return False
 
     def _toggle_wifi(self, t: float) -> None:

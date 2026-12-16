@@ -2,6 +2,7 @@
 # Root helper: switch between bedside clock and PiWalletSV Pro.
 # Installed to /usr/local/sbin and allowed via /etc/sudoers.d/bedside-clock.
 #
+#   bedside-mode check    — verify wallet unit + helpers (no switch)
 #   bedside-mode wallet   — radios off, wait for clock exit, start wallet, schedule return
 #   bedside-mode clock    — stop wallet, start clock, cancel return timer
 set -eu
@@ -12,9 +13,26 @@ CLOCK_UNIT="${BEDSIDE_CLOCK_UNIT:-bedside-clock.service}"
 PANEL_ON="/opt/bedside-clock/scripts/panel-on.sh"
 WIFI_HELPER="/usr/local/sbin/bedside-wifi"
 RETURN_UNIT="bedside-return-clock"
+LOG="${BEDSIDE_MODE_LOG:-/var/log/bedside-mode.log}"
+ERR_FILE="${BEDSIDE_MODE_ERR:-/run/bedside-mode-error}"
+
+log() {
+  msg="$(date -Iseconds) $*"
+  echo "$msg"
+  echo "$msg" >>"$LOG" 2>/dev/null || true
+}
+
+fail() {
+  log "ERROR: $*"
+  echo "$*" >"$ERR_FILE" 2>/dev/null || true
+  echo "$*" >&2
+}
+
+clear_err() {
+  rm -f "$ERR_FILE" 2>/dev/null || true
+}
 
 idle_minutes() {
-  # Prefer the clock venv (has PyYAML); fall back to a simple grep.
   PY="/opt/bedside-clock/.venv/bin/python"
   if [ -x "$PY" ] && [ -f "$CONFIG" ]; then
     "$PY" - "$CONFIG" <<'PY' 2>/dev/null && return
@@ -66,7 +84,6 @@ panel_on() {
 }
 
 wait_for_clock_stop() {
-  # The clock launches us then exits; wait so the framebuffer is free.
   i=0
   while [ "$i" -lt 20 ]; do
     if ! systemctl is-active --quiet "$CLOCK_UNIT"; then
@@ -79,18 +96,39 @@ wait_for_clock_stop() {
 }
 
 case "${1:-}" in
+  check)
+    clear_err
+    if ! systemctl cat "$WALLET_UNIT" >/dev/null 2>&1; then
+      fail "unit missing: $WALLET_UNIT (is PiWalletSV Pro installed?)"
+      exit 1
+    fi
+    if [ ! -x /opt/piwallet/.venv/bin/piwallet ] && [ ! -x /opt/piwallet/bin/piwallet ]; then
+      # Unit may still point at a valid ExecStart; only warn via status.
+      log "note: /opt/piwallet/.venv/bin/piwallet not found (check unit ExecStart)"
+    fi
+    log "check ok: $WALLET_UNIT present"
+    echo "ok"
+    ;;
   wallet)
+    clear_err
     minutes="$(idle_minutes)"
-    echo "bedside-mode: switching to wallet (return in ${minutes} min)"
+    log "switching to wallet (return in ${minutes} min)"
+    if ! systemctl cat "$WALLET_UNIT" >/dev/null 2>&1; then
+      fail "unit missing: $WALLET_UNIT — returning to clock"
+      systemctl start "$CLOCK_UNIT" || true
+      exit 1
+    fi
     wifi_off
     stop_return_timer
     wait_for_clock_stop
     panel_on
     if ! systemctl start "$WALLET_UNIT"; then
-      echo "bedside-mode: failed to start $WALLET_UNIT — returning to clock" >&2
+      detail="$(systemctl status "$WALLET_UNIT" --no-pager -l 2>&1 | tail -n 15 | tr '\n' ' ')"
+      fail "failed to start $WALLET_UNIT — returning to clock. ${detail}"
       systemctl start "$CLOCK_UNIT" || true
       exit 1
     fi
+    log "started $WALLET_UNIT"
     systemd-run \
       --on-active="${minutes}min" \
       --unit="$RETURN_UNIT" \
@@ -98,15 +136,16 @@ case "${1:-}" in
       /usr/local/sbin/bedside-mode clock
     ;;
   clock)
-    echo "bedside-mode: switching to clock"
+    log "switching to clock"
     stop_return_timer
     systemctl stop "$WALLET_UNIT" || true
     sleep 0.3
     panel_on
     systemctl start "$CLOCK_UNIT"
+    clear_err
     ;;
   *)
-    echo "usage: bedside-mode wallet|clock" >&2
+    echo "usage: bedside-mode check|wallet|clock" >&2
     exit 2
     ;;
 esac
