@@ -99,6 +99,11 @@ class BedsideClock:
             )
         self.test_screen_seconds = float(gesture_cfg.get("test_screen_seconds", 10))
         self.wallet_idle_minutes = max(1, int(gesture_cfg.get("wallet_idle_minutes", 5)))
+        log.info(
+            "Gesture: countdown=%ss wallet_idle=%smin",
+            self.test_screen_seconds,
+            self.wallet_idle_minutes,
+        )
         self.mode = "clock"
         self.test_until = 0.0
 
