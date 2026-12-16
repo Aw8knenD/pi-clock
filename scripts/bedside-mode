@@ -3,8 +3,8 @@
 # Installed to /usr/local/sbin and allowed via /etc/sudoers.d/bedside-clock.
 #
 #   bedside-mode check    — verify wallet unit + helpers (no switch)
-#   bedside-mode wallet   — radios off, wait for clock exit, start wallet, schedule return
-#   bedside-mode clock    — stop wallet, start clock, cancel return timer
+#   bedside-mode wallet   — radios off, start wallet, start touch idle watch
+#   bedside-mode clock    — stop wallet + idle watch, start clock
 set -eu
 
 CONFIG="${BEDSIDE_CLOCK_CONFIG:-/opt/bedside-clock/config.yaml}"
@@ -12,9 +12,7 @@ WALLET_UNIT="${BEDSIDE_WALLET_UNIT:-piwallet-touch.service}"
 CLOCK_UNIT="${BEDSIDE_CLOCK_UNIT:-bedside-clock.service}"
 PANEL_ON="/opt/bedside-clock/scripts/panel-on.sh"
 WIFI_HELPER="/usr/local/sbin/bedside-wifi"
-RETURN_TIMER="bedside-return-clock.timer"
-RETURN_SERVICE="bedside-return-clock.service"
-TIMER_DROPIN_DIR="/etc/systemd/system/bedside-return-clock.timer.d"
+IDLE_WATCH="/usr/local/sbin/bedside-idle-watch"
 LOG="${BEDSIDE_MODE_LOG:-/var/log/bedside-mode.log}"
 ERR_FILE="${BEDSIDE_MODE_ERR:-/run/bedside-mode-error}"
 
@@ -61,54 +59,48 @@ PY
   echo 5
 }
 
-stop_return_timer() {
-  # Optional arg "keep-job": do not stop bedside-return-job.service — that can
-  # be THIS process when the transient timer fires (stopping it aborts handback).
-  keep_job="${1:-}"
-  systemctl stop "$RETURN_TIMER" 2>/dev/null || true
-  systemctl stop "$RETURN_SERVICE" 2>/dev/null || true
+stop_helpers() {
+  # keep_self: do not stop the unit that is currently running this script.
+  keep_self="${1:-}"
+  systemctl stop bedside-return-clock.timer 2>/dev/null || true
+  systemctl stop bedside-return-clock.service 2>/dev/null || true
   systemctl stop bedside-return-job.timer 2>/dev/null || true
-  if [ "$keep_job" != "keep-job" ]; then
+  systemctl stop bedside-idle-watch.service 2>/dev/null || true
+  if [ "$keep_self" != "keep-self" ]; then
     systemctl stop bedside-return-job.service 2>/dev/null || true
+    systemctl stop bedside-handback.service 2>/dev/null || true
   fi
-  systemctl reset-failed "$RETURN_SERVICE" 2>/dev/null || true
-  systemctl reset-failed "$RETURN_TIMER" 2>/dev/null || true
+  systemctl reset-failed bedside-return-clock.timer 2>/dev/null || true
+  systemctl reset-failed bedside-return-clock.service 2>/dev/null || true
   systemctl reset-failed bedside-return-job.timer 2>/dev/null || true
-  if [ "$keep_job" != "keep-job" ]; then
+  systemctl reset-failed bedside-idle-watch.service 2>/dev/null || true
+  if [ "$keep_self" != "keep-self" ]; then
     systemctl reset-failed bedside-return-job.service 2>/dev/null || true
+    systemctl reset-failed bedside-handback.service 2>/dev/null || true
   fi
 }
 
-timer_has_next() {
-  # True if list-timers shows a real next elapse (not n/a / -).
-  systemctl list-timers --all --no-pager 2>/dev/null \
-    | awk -v u="$1" 'index($0, u) && $1 !~ /n\/a/ && $1 != "-" { found=1 } END { exit !found }'
-}
-
-schedule_return_timer() {
+start_idle_watch() {
   minutes="$1"
   secs=$((minutes * 60))
-  stop_return_timer
-
-  # Transient timer only — static drop-ins with OnActiveSec= (empty) can leave
-  # the unit with no next elapse on some systemd builds.
+  if [ ! -x "$IDLE_WATCH" ]; then
+    fail "missing $IDLE_WATCH — run install.sh"
+    return 1
+  fi
+  stop_helpers
   if ! systemd-run \
-      --unit=bedside-return-job \
-      --on-active="${secs}s" \
-      --timer-property=AccuracySec=1s \
-      /usr/local/sbin/bedside-mode clock >>"$LOG" 2>&1; then
-    fail "systemd-run could not schedule return (${secs}s)"
+      --unit=bedside-idle-watch \
+      "$IDLE_WATCH" --seconds "$secs" >>"$LOG" 2>&1; then
+    fail "could not start touch idle watch"
     return 1
   fi
-
   sleep 0.3
-  next="$(systemctl list-timers --all --no-pager bedside-return-job.timer 2>/dev/null || true)"
-  log "scheduled bedside-return-job for ${minutes} min (${secs}s)"
-  log "timers: ${next}"
-  if ! timer_has_next "bedside-return-job.timer"; then
-    fail "return timer has no next elapse — handback will not run"
+  if ! systemctl is-active --quiet bedside-idle-watch.service; then
+    detail="$(systemctl status bedside-idle-watch.service --no-pager -l 2>&1 | tail -n 12 | tr '\n' ' ')"
+    fail "idle watch not active: ${detail}"
     return 1
   fi
+  log "touch idle watch started (${minutes} min / ${secs}s without touch → clock)"
   return 0
 }
 
@@ -142,8 +134,6 @@ wait_for_clock_stop() {
 }
 
 stop_wallet_hard() {
-  # piwallet-touch uses Restart=always; an explicit stop should stick, but
-  # verify and escalate so the clock can own the panel.
   systemctl stop "$WALLET_UNIT" 2>/dev/null || true
   i=0
   while [ "$i" -lt 10 ]; do
@@ -168,28 +158,24 @@ case "${1:-}" in
       fail "unit missing: $WALLET_UNIT (is PiWalletSV Pro installed?)"
       exit 1
     fi
-    if [ ! -x /opt/piwallet/.venv/bin/piwallet ] && [ ! -x /opt/piwallet/bin/piwallet ]; then
-      log "note: /opt/piwallet/.venv/bin/piwallet not found (check unit ExecStart)"
-    fi
-    if [ ! -f /etc/systemd/system/bedside-return-clock.timer ] \
-      && [ ! -f /lib/systemd/system/bedside-return-clock.timer ]; then
-      fail "bedside-return-clock.timer not installed — run install.sh"
+    if [ ! -x "$IDLE_WATCH" ]; then
+      fail "missing $IDLE_WATCH — run install.sh"
       exit 1
     fi
-    log "check ok: $WALLET_UNIT present; return timer installed"
+    log "check ok: $WALLET_UNIT present; idle watch installed"
     echo "ok"
     ;;
   wallet)
     clear_err
     minutes="$(idle_minutes)"
-    log "switching to wallet (return in ${minutes} min)"
+    log "switching to wallet (touch idle handback after ${minutes} min)"
     if ! systemctl cat "$WALLET_UNIT" >/dev/null 2>&1; then
       fail "unit missing: $WALLET_UNIT — returning to clock"
       systemctl start "$CLOCK_UNIT" || true
       exit 1
     fi
     wifi_off
-    stop_return_timer
+    stop_helpers
     wait_for_clock_stop
     panel_on
     if ! systemctl start "$WALLET_UNIT"; then
@@ -199,15 +185,15 @@ case "${1:-}" in
       exit 1
     fi
     log "started $WALLET_UNIT"
-    if ! schedule_return_timer "$minutes"; then
-      fail "wallet started but return timer failed — use: sudo bedside-mode clock"
+    if ! start_idle_watch "$minutes"; then
+      fail "wallet started but idle watch failed — use: sudo bedside-mode clock"
       exit 1
     fi
     ;;
   clock)
     log "switching to clock"
-    # keep-job: we may BE bedside-return-job.service; do not stop ourselves.
-    stop_return_timer keep-job
+    # keep-self: we may BE bedside-handback / return-job; do not stop ourselves.
+    stop_helpers keep-self
     stop_wallet_hard
     if systemctl is-active --quiet "$WALLET_UNIT"; then
       fail "could not stop $WALLET_UNIT"
@@ -220,7 +206,6 @@ case "${1:-}" in
       fail "failed to start $CLOCK_UNIT"
       exit 1
     fi
-    # Confirm the clock unit actually came up (panel should leave the PIN screen).
     sleep 0.5
     if ! systemctl is-active --quiet "$CLOCK_UNIT"; then
       fail "clock unit not active after start"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Wrapper: run the idle watcher with the clock venv (has the package).
+set -eu
+PY="${BEDSIDE_PYTHON:-/opt/bedside-clock/.venv/bin/python}"
+exec "$PY" -m bedside_clock.idle_watch "$@"

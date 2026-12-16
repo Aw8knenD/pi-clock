@@ -100,7 +100,8 @@ echo "==> Installing Wi‑Fi + mode-switch helpers"
 # Root-owned copies: the app dir is owned by the service user, so sudo must not point there.
 install -m 0755 -o root -g root "${INSTALL_DIR}/scripts/bedside-wifi" /usr/local/sbin/bedside-wifi
 install -m 0755 -o root -g root "${INSTALL_DIR}/scripts/bedside-mode" /usr/local/sbin/bedside-mode
-chmod 0755 "${INSTALL_DIR}/scripts/panel-on.sh"
+install -m 0755 -o root -g root "${INSTALL_DIR}/scripts/bedside-idle-watch" /usr/local/sbin/bedside-idle-watch
+chmod 0755 "${INSTALL_DIR}/scripts/panel-on.sh" "${INSTALL_DIR}/scripts/bedside-idle-watch"
 SUDOERS_TMP="$(mktemp)"
 {
   printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-wifi on, /usr/local/sbin/bedside-wifi off\n' \

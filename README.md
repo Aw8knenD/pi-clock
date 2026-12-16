@@ -113,10 +113,10 @@ On the clock, in the **bottom-right corner as you see it**:
 
 1. **Hold** your finger there ~1.5 s — a small ring fills in. Release.
 2. Within 3 s, **tap the same corner 3 times** — dots fill per tap.
-3. An **“Opening wallet”** screen counts down **10 s** and explains that the bedside clock will resume after a **5‑minute** session timeout.
-4. Then the clock exits, Wi‑Fi is forced off, and `piwallet-touch` starts. A real systemd timer (`bedside-return-clock.timer`) fires after `gesture.wallet_idle_minutes`, stops the wallet (even with `Restart=always`), and brings the clock back.
+3. An **“Opening wallet”** screen counts down **10 s** and explains that the bedside clock will resume after a touchscreen **idle** timeout (`gesture.wallet_idle_minutes`).
+4. Then the clock exits, Wi‑Fi is forced off, and `piwallet-touch` starts. A background **touch idle watch** (`bedside-idle-watch`) resets on every touch; after `wallet_idle_minutes` with no touch it stops the wallet and brings the clock back.
 
-Note: PiWalletSV may blank the panel and show the PIN again on its **own** sleep timeout — that is not the bedside handback. Handback is confirmed when `systemctl is-active bedside-clock` is `active` and `piwallet-touch` is `inactive`.
+Note: PiWalletSV may blank the panel and show the PIN again on its **own** sleep timeout — turn that off in the wallet settings if it fights the bedside handback. Handback is confirmed when `systemctl is-active bedside-clock` is `active` and `piwallet-touch` is `inactive`.
 
 Lifting early, dragging out of the corner, tapping elsewhere, or waiting too long cancels silently. Set `gesture.handoff: false` to keep the countdown-only behaviour. Manual switch: `sudo bedside-mode wallet` / `sudo bedside-mode clock`.
 
