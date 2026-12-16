@@ -64,10 +64,12 @@ gesture:
   hold_seconds: 1.5
   tap_window_seconds: 3.0
   taps: 3
-  # Countdown before wallet mode starts (dummy run still returns to the clock).
+  # Countdown before wallet handoff starts.
   test_screen_seconds: 10
-  # Explained on the countdown screen; real handoff will use this idle return.
+  # After this many minutes in wallet mode, return to the bedside clock.
   wallet_idle_minutes: 5
+  # true = stop clock / start piwallet-touch; false = countdown only.
+  handoff: true
 
 wifi:
   # Same hold + taps gesture in this corner toggles the Wi‑Fi radio.

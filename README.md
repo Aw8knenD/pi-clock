@@ -91,7 +91,7 @@ Useful knobs:
 | `time_format.hour` | `12` or `24` |
 | `touch.peek_seconds` | Tap brightens for N seconds (`0` = off) |
 | `touch.swap_xy` / `invert_x` / `invert_y` | Fix touch axes if `--touch-test` shows taps landing wrong |
-| `gesture.*` | Hot corner, hold time, tap count, test-screen length |
+| `gesture.*` | Hot corner, hold time, tap count, countdown, idle return, `handoff` |
 | `wifi.*` | Wi‑Fi gesture corner, auto-off minutes, status-screen time, `banner` |
 
 LCD (F)’s framebuffer is native **320×480 portrait**. The clock draws a **480×320 landscape** UI and rotates it onto the panel (`rotate: 270` by default). If landscape looks upside-down on your stand, use `90`. For portrait, set `width: 320`, `height: 480`, and `rotate: 0` (or `180`).
@@ -105,15 +105,18 @@ display:
 
 Then `sudo systemctl restart bedside-clock`.
 
-## Hidden mode-switch gesture (dummy run)
+## Hidden mode-switch gesture (wallet handoff)
+
+Requires PiWalletSV Pro installed with `piwallet-touch.service` present, but **disabled on boot** so the clock stays the default (`install.sh` disables it if found).
 
 On the clock, in the **bottom-right corner as you see it**:
 
 1. **Hold** your finger there ~1.5 s — a small ring fills in. Release.
 2. Within 3 s, **tap the same corner 3 times** — dots fill per tap.
-3. An **“Opening wallet”** screen counts down **10 s** and explains that the bedside clock will resume after a **5‑minute idle timeout**, then the clock returns (dummy run).
+3. An **“Opening wallet”** screen counts down **10 s** and explains that the bedside clock will resume after a **5‑minute** session timeout.
+4. Then the clock exits, Wi‑Fi is forced off, and `piwallet-touch` starts. After `gesture.wallet_idle_minutes` the helper stops the wallet and brings the clock back.
 
-Lifting early, dragging out of the corner, tapping elsewhere, or waiting too long cancels silently. Tune with `gesture.test_screen_seconds` and `gesture.wallet_idle_minutes`. Later this trigger will stop the clock and launch PiWalletSV Pro for real.
+Lifting early, dragging out of the corner, tapping elsewhere, or waiting too long cancels silently. Set `gesture.handoff: false` to keep the countdown-only behaviour. Manual switch: `sudo bedside-mode wallet` / `sudo bedside-mode clock`.
 
 ### Touch test
 
@@ -180,7 +183,7 @@ bedside_clock/     # pygame UI, fb1 output, touch reader, corner gesture, backli
 config.yaml        # Defaults for 480×320 Waveshare LCD (F)
 run_clock.py       # Entry point
 systemd/           # bedside-panel-on + bedside-clock services
-scripts/           # install, panel-on, bedside-wifi helper
+scripts/           # install, panel-on, bedside-wifi, bedside-mode
 tests/             # Night mode, rotation, gesture, touch scaling
 ```
 

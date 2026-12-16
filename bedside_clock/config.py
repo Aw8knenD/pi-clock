@@ -63,10 +63,12 @@ DEFAULTS: dict[str, Any] = {
         "hold_seconds": 1.5,
         "tap_window_seconds": 3.0,
         "taps": 3,
-        # Countdown before wallet mode starts (dummy run returns to the clock).
+        # Countdown before wallet handoff starts.
         "test_screen_seconds": 10,
-        # Shown on the countdown screen; used for the real idle return later.
+        # After this many minutes in wallet mode, return to the bedside clock.
         "wallet_idle_minutes": 5,
+        # false = countdown only (no systemd switch); true = start PiWalletSV.
+        "handoff": True,
     },
     "wifi": {
         "gesture_enabled": True,

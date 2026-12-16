@@ -19,6 +19,7 @@ from bedside_clock.backlight import Backlight
 from bedside_clock.config import is_night, load_config, map_touch, normalize_rotate
 from bedside_clock.fb1 import blit_to_fb, find_panel_fb
 from bedside_clock.gesture import CornerGesture, GestureConfig
+from bedside_clock.handoff import switch_to_wallet
 from bedside_clock.touch_linux import TouchReader
 from bedside_clock.wifi import WifiControl
 
@@ -99,13 +100,17 @@ class BedsideClock:
             )
         self.test_screen_seconds = float(gesture_cfg.get("test_screen_seconds", 10))
         self.wallet_idle_minutes = max(1, int(gesture_cfg.get("wallet_idle_minutes", 5)))
+        self.handoff_enabled = bool(gesture_cfg.get("handoff", True))
         log.info(
-            "Gesture: countdown=%ss wallet_idle=%smin",
+            "Gesture: countdown=%ss wallet_idle=%smin handoff=%s",
             self.test_screen_seconds,
             self.wallet_idle_minutes,
+            self.handoff_enabled,
         )
         self.mode = "clock"
         self.test_until = 0.0
+        self.handoff_error = ""
+        self.handoff_error_until = 0.0
 
         wifi_cfg = config["wifi"]
         self.wifi = WifiControl(str(wifi_cfg.get("interface", "wlan0")))
@@ -266,11 +271,29 @@ class BedsideClock:
 
     def _trigger(self, name: str, t: float) -> None:
         if name == "mode":
-            log.info("Mode gesture recognised — showing test screen")
+            log.info("Mode gesture recognised — opening-wallet countdown")
             self.mode = "test"
             self.test_until = t + self.test_screen_seconds
+            self.handoff_error = ""
         elif name == "wifi":
             self._toggle_wifi(t)
+
+    def _start_wallet_handoff(self, t: float) -> bool:
+        """Launch wallet handoff. True means the run loop should exit."""
+        if not self.handoff_enabled:
+            log.info("Handoff disabled — back to clock")
+            self.mode = "clock"
+            return False
+        log.info("Starting wallet handoff")
+        ok, err = switch_to_wallet()
+        if ok:
+            self.mode = "handoff"
+            self._draw_handoff_wait()
+            return True
+        self.handoff_error = err or "handoff failed"
+        self.mode = "handoff_error"
+        self.handoff_error_until = t + 8.0
+        return False
 
     def _toggle_wifi(self, t: float) -> None:
         turn_on = not self.wifi.is_on()
@@ -434,6 +457,30 @@ class BedsideClock:
         self.canvas.blit(count, count.get_rect(center=(cx, int(self.height * 0.78))))
         self._present()
 
+    def _draw_handoff_wait(self) -> None:
+        self.canvas.fill((10, 32, 40))
+        cx = self.width // 2
+        title = self.date_font.render("Starting wallet…", True, (230, 240, 245))
+        body = self.small_font.render("Radios off · panel handoff", True, (150, 190, 200))
+        self.canvas.blit(title, title.get_rect(center=(cx, int(self.height * 0.40))))
+        self.canvas.blit(body, body.get_rect(center=(cx, int(self.height * 0.58))))
+        self._present()
+
+    def _draw_handoff_error(self, t: float) -> None:
+        remaining = max(0, math.ceil(self.handoff_error_until - t))
+        self.canvas.fill((48, 12, 12))
+        cx = self.width // 2
+        title = self.date_font.render("Wallet handoff failed", True, (255, 220, 220))
+        err = (self.handoff_error or "unknown error")[:48]
+        body = self.small_font.render(err, True, (230, 170, 170))
+        foot = self.small_font.render(
+            f"Back to clock · {remaining}", True, (200, 140, 140)
+        )
+        self.canvas.blit(title, title.get_rect(center=(cx, int(self.height * 0.28))))
+        self.canvas.blit(body, body.get_rect(center=(cx, int(self.height * 0.48))))
+        self.canvas.blit(foot, foot.get_rect(center=(cx, int(self.height * 0.72))))
+        self._present()
+
     def _wifi_lines(self, t: float) -> tuple[str, list[str]]:
         verb = "on" if self.wifi_target else "off"
         if self.wifi.busy:
@@ -487,6 +534,10 @@ class BedsideClock:
     def _frame_key(self, now: datetime, t: float) -> tuple:
         if self.mode == "test":
             return ("test", math.ceil(self.test_until - t))
+        if self.mode == "handoff":
+            return ("handoff",)
+        if self.mode == "handoff_error":
+            return ("handoff_error", math.ceil(self.handoff_error_until - t), self.handoff_error)
         if self.mode == "wifi":
             return (
                 "wifi",
@@ -510,8 +561,11 @@ class BedsideClock:
                 for gesture in self.gestures.values():
                     gesture.tick(t)
                 if self.mode == "test" and t >= self.test_until:
-                    log.info("Test screen timeout — back to clock")
+                    if self._start_wallet_handoff(t):
+                        return 0
+                if self.mode == "handoff_error" and t >= self.handoff_error_until:
                     self.mode = "clock"
+                    self.handoff_error = ""
                 if self.mode == "wifi" and t >= self.wifi_screen_until:
                     self.mode = "clock"
                 if self.wifi_off_at and t >= self.wifi_off_at:
@@ -524,6 +578,10 @@ class BedsideClock:
                 if key != self._last_frame_key:
                     if self.mode == "test":
                         self._draw_test(t)
+                    elif self.mode == "handoff":
+                        self._draw_handoff_wait()
+                    elif self.mode == "handoff_error":
+                        self._draw_handoff_error(t)
                     elif self.mode == "wifi":
                         self._draw_wifi(t)
                     else:

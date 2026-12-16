@@ -3,6 +3,8 @@ Description=Bedside clock (Waveshare 3.5″ fullscreen)
 # Lite has no graphical desktop — start after local disks / time sync.
 After=local-fs.target time-sync.target bedside-panel-on.service
 Wants=time-sync.target bedside-panel-on.service
+# Wallet and clock must not share the LCD framebuffer.
+Conflicts=piwallet-touch.service
 
 [Service]
 Type=simple
@@ -16,6 +18,9 @@ Environment=BEDSIDE_CLOCK_CONFIG=/opt/bedside-clock/config.yaml
 WorkingDirectory=/opt/bedside-clock
 ExecStartPre=+/opt/bedside-clock/scripts/panel-on.sh
 ExecStart=/opt/bedside-clock/.venv/bin/bedside-clock
+# process: handoff helper (sudo bedside-mode) must survive when we exit/stop.
+KillMode=process
+# on-failure: clean exit after wallet handoff must not restart the clock.
 Restart=on-failure
 RestartSec=3
 StandardOutput=journal

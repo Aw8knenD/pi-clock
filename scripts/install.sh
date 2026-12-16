@@ -93,18 +93,30 @@ sed "s/User=pi/User=${SERVICE_USER}/; s/Group=pi/Group=${SERVICE_USER}/; s|/home
 # Allow the service user to open DRM/input devices for fullscreen + touch.
 usermod -aG video,render,input "${SERVICE_USER}" 2>/dev/null || usermod -aG video,input "${SERVICE_USER}" || true
 
-echo "==> Installing Wi‑Fi gesture helper"
-# Root-owned copy: the app dir is owned by the service user, so sudo must not point there.
+echo "==> Installing Wi‑Fi + mode-switch helpers"
+# Root-owned copies: the app dir is owned by the service user, so sudo must not point there.
 install -m 0755 -o root -g root "${INSTALL_DIR}/scripts/bedside-wifi" /usr/local/sbin/bedside-wifi
+install -m 0755 -o root -g root "${INSTALL_DIR}/scripts/bedside-mode" /usr/local/sbin/bedside-mode
+chmod 0755 "${INSTALL_DIR}/scripts/panel-on.sh"
 SUDOERS_TMP="$(mktemp)"
-printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-wifi on, /usr/local/sbin/bedside-wifi off\n' \
-  "${SERVICE_USER}" > "${SUDOERS_TMP}"
+{
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-wifi on, /usr/local/sbin/bedside-wifi off\n' \
+    "${SERVICE_USER}"
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/bedside-mode wallet, /usr/local/sbin/bedside-mode clock\n' \
+    "${SERVICE_USER}"
+} > "${SUDOERS_TMP}"
 if visudo -cf "${SUDOERS_TMP}" >/dev/null; then
   install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/bedside-clock
 else
-  echo "    sudoers rule failed validation; Wi‑Fi gesture will not be able to switch radios" >&2
+  echo "    sudoers rule failed validation; Wi‑Fi / wallet gestures will not work" >&2
 fi
 rm -f "${SUDOERS_TMP}"
+
+# Wallet must not steal boot from the clock when both are installed.
+if systemctl list-unit-files piwallet-touch.service >/dev/null 2>&1; then
+  systemctl disable piwallet-touch.service 2>/dev/null || true
+  echo "    ensured piwallet-touch.service is disabled on boot (clock stays default)"
+fi
 
 # Ensure panel-mipi-dbi is loaded (modalias alone may not pull it in).
 install -d -m 0755 /etc/modules-load.d
