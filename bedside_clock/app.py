@@ -410,7 +410,7 @@ class BedsideClock:
     def _draw_test(self, t: float) -> None:
         remaining = max(0, math.ceil(self.test_until - t))
         idle = self.wallet_idle_minutes
-        idle_label = "1 minute" if idle == 1 else f"{idle} minutes"
+        idle_label = "1-minute" if idle == 1 else f"{idle}-minute"
         self.canvas.fill((10, 32, 40))
         cx = self.width // 2
         title = self.date_font.render("Opening wallet", True, (230, 240, 245))
