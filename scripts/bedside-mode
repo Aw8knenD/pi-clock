@@ -64,24 +64,42 @@ PY
 stop_return_timer() {
   systemctl stop "$RETURN_TIMER" 2>/dev/null || true
   systemctl stop "$RETURN_SERVICE" 2>/dev/null || true
+  systemctl stop bedside-return-job.timer 2>/dev/null || true
+  systemctl stop bedside-return-job.service 2>/dev/null || true
   systemctl reset-failed "$RETURN_SERVICE" 2>/dev/null || true
   systemctl reset-failed "$RETURN_TIMER" 2>/dev/null || true
+  systemctl reset-failed bedside-return-job.service 2>/dev/null || true
+  systemctl reset-failed bedside-return-job.timer 2>/dev/null || true
 }
 
 schedule_return_timer() {
   minutes="$1"
-  mkdir -p "$TIMER_DROPIN_DIR"
-  cat >"${TIMER_DROPIN_DIR}/override.conf" <<EOF
-[Timer]
-OnActiveSec=
-OnActiveSec=${minutes}min
-AccuracySec=1s
-EOF
-  systemctl daemon-reload
+  secs=$((minutes * 60))
   stop_return_timer
-  systemctl start "$RETURN_TIMER"
-  log "scheduled $RETURN_TIMER for ${minutes} min (OnActiveSec)"
-  systemctl list-timers "$RETURN_TIMER" --no-pager 2>/dev/null | tee -a "$LOG" >/dev/null || true
+
+  # Prefer a transient timer: reliable OnActiveSec without drop-in reload races.
+  if systemd-run \
+      --unit=bedside-return-job \
+      --on-active="${secs}s" \
+      --timer-property=AccuracySec=1s \
+      /usr/local/sbin/bedside-mode clock >>"$LOG" 2>&1; then
+    log "scheduled bedside-return-job for ${minutes} min (${secs}s)"
+    systemctl list-timers bedside-return-job.timer --no-pager 2>/dev/null | tee -a "$LOG" || true
+    return 0
+  fi
+
+  log "systemd-run failed — falling back to $RETURN_TIMER"
+  mkdir -p "$TIMER_DROPIN_DIR"
+  printf '%s\n' "[Timer]" "OnActiveSec=${minutes}min" "AccuracySec=1s" \
+    >"${TIMER_DROPIN_DIR}/override.conf"
+  systemctl daemon-reload
+  if systemctl start "$RETURN_TIMER"; then
+    log "scheduled $RETURN_TIMER for ${minutes} min"
+    systemctl list-timers "$RETURN_TIMER" --no-pager 2>/dev/null | tee -a "$LOG" || true
+  else
+    fail "could not schedule return timer"
+    return 1
+  fi
 }
 
 wifi_off() {
@@ -171,7 +189,10 @@ case "${1:-}" in
       exit 1
     fi
     log "started $WALLET_UNIT"
-    schedule_return_timer "$minutes"
+    if ! schedule_return_timer "$minutes"; then
+      fail "wallet started but return timer failed — use: sudo bedside-mode clock"
+      exit 1
+    fi
     ;;
   clock)
     log "switching to clock"
