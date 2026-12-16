@@ -89,6 +89,9 @@ cp "${INSTALL_DIR}/systemd/bedside-panel-on.service" /etc/systemd/system/bedside
 sed "s/User=pi/User=${SERVICE_USER}/; s/Group=pi/Group=${SERVICE_USER}/; s|/home/pi/|/home/${SERVICE_USER}/|g" \
   "${INSTALL_DIR}/systemd/bedside-clock.service" \
   > /etc/systemd/system/bedside-clock.service
+# Return-from-wallet timer (started on demand by bedside-mode; not enabled on boot).
+cp "${INSTALL_DIR}/systemd/bedside-return-clock.service" /etc/systemd/system/bedside-return-clock.service
+cp "${INSTALL_DIR}/systemd/bedside-return-clock.timer" /etc/systemd/system/bedside-return-clock.timer
 
 # Allow the service user to open DRM/input devices for fullscreen + touch.
 usermod -aG video,render,input "${SERVICE_USER}" 2>/dev/null || usermod -aG video,input "${SERVICE_USER}" || true

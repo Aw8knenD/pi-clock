@@ -1,0 +1,7 @@
+[Unit]
+Description=Return to bedside clock after wallet session
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/bedside-mode clock

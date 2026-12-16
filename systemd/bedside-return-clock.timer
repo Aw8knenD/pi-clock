@@ -1,0 +1,8 @@
+[Unit]
+Description=Schedule return to bedside clock after wallet session
+
+[Timer]
+# Overridden at handoff time with gesture.wallet_idle_minutes via a drop-in.
+OnActiveSec=5min
+AccuracySec=1s
+Unit=bedside-return-clock.service

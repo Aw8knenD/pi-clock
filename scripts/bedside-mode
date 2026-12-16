@@ -12,7 +12,9 @@ WALLET_UNIT="${BEDSIDE_WALLET_UNIT:-piwallet-touch.service}"
 CLOCK_UNIT="${BEDSIDE_CLOCK_UNIT:-bedside-clock.service}"
 PANEL_ON="/opt/bedside-clock/scripts/panel-on.sh"
 WIFI_HELPER="/usr/local/sbin/bedside-wifi"
-RETURN_UNIT="bedside-return-clock"
+RETURN_TIMER="bedside-return-clock.timer"
+RETURN_SERVICE="bedside-return-clock.service"
+TIMER_DROPIN_DIR="/etc/systemd/system/bedside-return-clock.timer.d"
 LOG="${BEDSIDE_MODE_LOG:-/var/log/bedside-mode.log}"
 ERR_FILE="${BEDSIDE_MODE_ERR:-/run/bedside-mode-error}"
 
@@ -60,10 +62,26 @@ PY
 }
 
 stop_return_timer() {
-  systemctl stop "${RETURN_UNIT}.timer" 2>/dev/null || true
-  systemctl stop "${RETURN_UNIT}.service" 2>/dev/null || true
-  systemctl reset-failed "${RETURN_UNIT}.service" 2>/dev/null || true
-  systemctl reset-failed "${RETURN_UNIT}.timer" 2>/dev/null || true
+  systemctl stop "$RETURN_TIMER" 2>/dev/null || true
+  systemctl stop "$RETURN_SERVICE" 2>/dev/null || true
+  systemctl reset-failed "$RETURN_SERVICE" 2>/dev/null || true
+  systemctl reset-failed "$RETURN_TIMER" 2>/dev/null || true
+}
+
+schedule_return_timer() {
+  minutes="$1"
+  mkdir -p "$TIMER_DROPIN_DIR"
+  cat >"${TIMER_DROPIN_DIR}/override.conf" <<EOF
+[Timer]
+OnActiveSec=
+OnActiveSec=${minutes}min
+AccuracySec=1s
+EOF
+  systemctl daemon-reload
+  stop_return_timer
+  systemctl start "$RETURN_TIMER"
+  log "scheduled $RETURN_TIMER for ${minutes} min (OnActiveSec)"
+  systemctl list-timers "$RETURN_TIMER" --no-pager 2>/dev/null | tee -a "$LOG" >/dev/null || true
 }
 
 wifi_off() {
@@ -95,6 +113,26 @@ wait_for_clock_stop() {
   systemctl stop "$CLOCK_UNIT" 2>/dev/null || true
 }
 
+stop_wallet_hard() {
+  # piwallet-touch uses Restart=always; an explicit stop should stick, but
+  # verify and escalate so the clock can own the panel.
+  systemctl stop "$WALLET_UNIT" 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 10 ]; do
+    if ! systemctl is-active --quiet "$WALLET_UNIT"; then
+      systemctl reset-failed "$WALLET_UNIT" 2>/dev/null || true
+      return 0
+    fi
+    i=$((i + 1))
+    systemctl stop "$WALLET_UNIT" 2>/dev/null || true
+    sleep 0.3
+  done
+  log "wallet still active — sending SIGKILL"
+  systemctl kill -s SIGKILL "$WALLET_UNIT" 2>/dev/null || true
+  sleep 0.3
+  systemctl reset-failed "$WALLET_UNIT" 2>/dev/null || true
+}
+
 case "${1:-}" in
   check)
     clear_err
@@ -103,10 +141,14 @@ case "${1:-}" in
       exit 1
     fi
     if [ ! -x /opt/piwallet/.venv/bin/piwallet ] && [ ! -x /opt/piwallet/bin/piwallet ]; then
-      # Unit may still point at a valid ExecStart; only warn via status.
       log "note: /opt/piwallet/.venv/bin/piwallet not found (check unit ExecStart)"
     fi
-    log "check ok: $WALLET_UNIT present"
+    if [ ! -f /etc/systemd/system/bedside-return-clock.timer ] \
+      && [ ! -f /lib/systemd/system/bedside-return-clock.timer ]; then
+      fail "bedside-return-clock.timer not installed — run install.sh"
+      exit 1
+    fi
+    log "check ok: $WALLET_UNIT present; return timer installed"
     echo "ok"
     ;;
   wallet)
@@ -129,19 +171,24 @@ case "${1:-}" in
       exit 1
     fi
     log "started $WALLET_UNIT"
-    systemd-run \
-      --on-active="${minutes}min" \
-      --unit="$RETURN_UNIT" \
-      --description="Return to bedside clock after wallet session" \
-      /usr/local/sbin/bedside-mode clock
+    schedule_return_timer "$minutes"
     ;;
   clock)
     log "switching to clock"
     stop_return_timer
-    systemctl stop "$WALLET_UNIT" || true
+    stop_wallet_hard
+    if systemctl is-active --quiet "$WALLET_UNIT"; then
+      fail "could not stop $WALLET_UNIT"
+      exit 1
+    fi
+    log "stopped $WALLET_UNIT"
     sleep 0.3
     panel_on
-    systemctl start "$CLOCK_UNIT"
+    if ! systemctl start "$CLOCK_UNIT"; then
+      fail "failed to start $CLOCK_UNIT"
+      exit 1
+    fi
+    log "started $CLOCK_UNIT"
     clear_err
     ;;
   *)
