@@ -44,13 +44,25 @@ sudo timedatectl set-ntp true
 
 ### 2. Install the clock
 
+Source of truth is **Cursor Origin** (not GitHub):
+
 ```bash
 cd ~
-git clone https://github.com/Aw8knenD/pi-clock.git bedside-clock
+git clone https://origin.cursor.com/44riverrd/pi-clock.git bedside-clock
 cd bedside-clock
 sudo ./scripts/install.sh
 # Log out/in or reboot so video/input groups apply
 sudo reboot
+```
+
+If `git clone` asks you to sign in, run `origin auth login` on the Pi first (or use an Origin credential / token your account already has). To retarget an old GitHub clone:
+
+```bash
+cd ~/pi-clock   # or ~/bedside-clock
+git remote set-url origin https://origin.cursor.com/44riverrd/pi-clock.git
+git fetch origin
+git checkout main
+git pull origin main
 ```
 
 After reboot:
@@ -71,7 +83,7 @@ sudo -u "$USER" env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 # Ctrl+C, then: sudo systemctl start bedside-clock
 ```
 
-Re-running `install.sh` after a `git pull` keeps your existing settings and **adds any new keys** (for example `gesture:` / `wifi:`) from the package. Your values win on conflict; the installed file keeps the same comments and layout as the package `config.yaml`.
+Re-running `install.sh` after a `git pull origin main` (from Origin) keeps your existing settings and **adds any new keys** (for example `gesture:` / `wifi:` / `timezone:`) from the package. Your values win on conflict; the installed file keeps the same comments and layout as the package `config.yaml`.
 
 (`disable-screensaver.sh` is only for desktop images — skip it on Lite.)
 
