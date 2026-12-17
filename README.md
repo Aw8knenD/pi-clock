@@ -11,7 +11,7 @@ Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lit
 - **Night mode** (default 22:00–07:00): warmer colors, software dim, optional backlight drop
 - **Tap to peek**: brief day brightness when you touch the panel
 - **`display.rotate`** (`90`/`270` landscape, `0`/`180` portrait) for your stand
-- **Hidden corner gestures** (hold + 3 taps): bottom-right opens a 5‑second test screen (later the wallet-mode switch); top-left toggles Wi‑Fi and shows the Pi’s IP
+- **Hidden gestures**: bottom-right wallet handoff; top-left Wi‑Fi; center long-press sets local timezone; bottom-left short tap shows home time (long-press sets home)
 - **systemd** unit on `multi-user.target` (Lite)
 
 ## Hardware
@@ -106,6 +106,7 @@ Useful knobs:
 | `gesture.*` | Hot corner, hold time, tap count, countdown, idle return, `handoff` |
 | `wifi.*` | Wi‑Fi gesture corner, auto-off minutes, status-screen time, `banner` |
 | `timezone.*` | Center long-press → Region / City scroller (`hold_seconds`, `center_size`) |
+| `home_timezone.*` | Bottom-left short tap shows home time; long-press sets home zone |
 
 LCD (F)’s framebuffer is native **320×480 portrait**. The clock draws a **480×320 landscape** UI and rotates it onto the panel (`rotate: 270` by default). If landscape looks upside-down on your stand, use `90`. For portrait, set `width: 320`, `height: 480`, and `rotate: 0` (or `180`).
 
@@ -168,6 +169,15 @@ Long-press the **center** of the screen (~1.5 s — a ring fills in), then relea
 3. Tap a city → sets the OS timezone via `timedatectl` (`bedside-timezone` helper). The clock and night mode follow immediately.
 
 Cancel from the footer, or tap to dismiss the confirmation. Disable with `timezone.gesture_enabled: false`. Manual: `sudo bedside-timezone get` / `sudo bedside-timezone set Europe/London`.
+
+## Home timezone (travel — bottom-left)
+
+For trips where the clock’s OS zone is local to where you are:
+
+- **Short tap** the **bottom-left** corner → show home time as a line **above the main clock** and **below** the Radios On banner (`Home · City · 9:41 AM`). Tap again to hide, or wait `home_timezone.show_seconds` (default 12).
+- **Long-press** the same corner → same Region / City picker, but it only sets the **home** zone (OS timezone unchanged). Stored in `home.zone` next to the config (and `home_timezone.zone` when the file has that key).
+
+Disable with `home_timezone.enabled: false`.
 
 If backlight does not dim, find a writable brightness node and point config at it:
 

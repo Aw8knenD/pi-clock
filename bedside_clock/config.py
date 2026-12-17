@@ -87,6 +87,16 @@ DEFAULTS: dict[str, Any] = {
         # How long the confirmation stays up after a successful change.
         "status_seconds": 4,
     },
+    "home_timezone": {
+        # Short tap bottom-left shows home time; long-press sets it (Region/City).
+        "enabled": True,
+        "zone": "",
+        "corner": "bottom_left",
+        "corner_size": 90,
+        "hold_seconds": 1.5,
+        # How long the home time line stays visible after a short tap.
+        "show_seconds": 12,
+    },
     "fonts": {
         "time_font": "",
         "date_font": "",

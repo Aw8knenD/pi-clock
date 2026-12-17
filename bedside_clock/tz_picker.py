@@ -13,6 +13,8 @@ class TimezonePicker:
     height: int
     zones_by_region: dict[str, list[str]]
     current: str
+    # "local" = OS timezone; "home" = travel home zone (app-only).
+    target: str = "local"
     row_height: int = 40
     header_h: int = 56
     footer_h: int = 48
@@ -27,12 +29,20 @@ class TimezonePicker:
     _tap_slop: float = 12.0
 
     @classmethod
-    def from_zones(cls, width: int, height: int, zones: list[str], current: str) -> "TimezonePicker":
+    def from_zones(
+        cls,
+        width: int,
+        height: int,
+        zones: list[str],
+        current: str,
+        target: str = "local",
+    ) -> "TimezonePicker":
         return cls(
             width=width,
             height=height,
             zones_by_region=regions_and_cities(zones),
             current=current,
+            target=target,
         )
 
     @property
@@ -79,15 +89,16 @@ class TimezonePicker:
         return item
 
     def title(self) -> str:
+        home = self.target == "home"
         if self.phase == "city" and self.region:
             return self.region
         if self.phase == "applying":
             return "Setting…"
         if self.phase == "done":
-            return "Timezone set"
+            return "Home timezone set" if home else "Timezone set"
         if self.phase == "error":
-            return "Timezone failed"
-        return "Timezone"
+            return "Home timezone failed" if home else "Timezone failed"
+        return "Home timezone" if home else "Timezone"
 
     def footer_left(self) -> str:
         if self.phase == "city":

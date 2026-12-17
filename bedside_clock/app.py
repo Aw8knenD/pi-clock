@@ -18,8 +18,9 @@ import pygame
 from bedside_clock.backlight import Backlight
 from bedside_clock.config import is_night, load_config, map_touch, normalize_rotate
 from bedside_clock.fb1 import blit_to_fb, find_panel_fb
-from bedside_clock.gesture import CenterLongPress, CornerGesture, GestureConfig
+from bedside_clock.gesture import CenterLongPress, CornerGesture, CornerPress, GestureConfig
 from bedside_clock.handoff import last_error, switch_to_wallet
+from bedside_clock.home_zone import home_label, home_now, load_home_zone, save_home_zone
 from bedside_clock.timezone import TimezoneControl, display_zone, split_zone
 from bedside_clock.touch_linux import TouchReader
 from bedside_clock.tz_picker import TimezonePicker
@@ -68,8 +69,9 @@ def _strftime_safe(dt: datetime, fmt: str) -> str:
 
 
 class BedsideClock:
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: dict[str, Any], config_path: Path | None = None) -> None:
         self.cfg = config
+        self.config_path = Path(config_path) if config_path else None
         display = config["display"]
         self.width = int(display["width"])
         self.height = int(display["height"])
@@ -146,6 +148,7 @@ class BedsideClock:
         self.tz = TimezoneControl()
         self.tz_status_seconds = float(tz_cfg.get("status_seconds", 4))
         self.tz_picker: TimezonePicker | None = None
+        self.tz_target = "local"
         self.tz_screen_until = 0.0
         self.center_gesture: CenterLongPress | None = None
         if bool(tz_cfg.get("gesture_enabled", True)):
@@ -155,6 +158,35 @@ class BedsideClock:
                 size=int(tz_cfg.get("center_size", 140)),
                 hold_seconds=float(tz_cfg.get("hold_seconds", 1.5)),
             )
+
+        home_cfg = config.get("home_timezone") or {}
+        self.home_enabled = bool(home_cfg.get("enabled", True))
+        self.home_zone = load_home_zone(self.config_path, str(home_cfg.get("zone", "")))
+        self.home_show_seconds = max(0.0, float(home_cfg.get("show_seconds", 12)))
+        self.home_show_until = 0.0
+        self.home_hint_until = 0.0
+        self.home_gesture: CornerPress | None = None
+        if self.home_enabled:
+            corner = str(home_cfg.get("corner", "bottom_left"))
+            mode_corner = (
+                self.gestures["mode"].cfg.corner if "mode" in self.gestures else None
+            )
+            wifi_corner = (
+                self.gestures["wifi"].cfg.corner if "wifi" in self.gestures else None
+            )
+            if corner in (mode_corner, wifi_corner):
+                log.warning(
+                    "home_timezone.corner %s conflicts with another gesture; home disabled",
+                    corner,
+                )
+            else:
+                self.home_gesture = CornerPress(
+                    corner,
+                    self.width,
+                    self.height,
+                    size=int(home_cfg.get("corner_size", 90)),
+                    hold_seconds=float(home_cfg.get("hold_seconds", 1.5)),
+                )
 
         self._was_night: bool | None = None
         self._peeking = False
@@ -299,7 +331,18 @@ class BedsideClock:
             elif kind == "move":
                 self.center_gesture.on_move(x, y, t)
             elif kind == "up" and self.center_gesture.on_up(t):
-                self._open_timezone_picker(t)
+                self._open_timezone_picker(t, target="local")
+        if self.home_gesture is not None:
+            if kind == "down":
+                self.home_gesture.on_down(x, y, t)
+            elif kind == "move":
+                self.home_gesture.on_move(x, y, t)
+            elif kind == "up":
+                action = self.home_gesture.on_up(t)
+                if action == "hold":
+                    self._open_timezone_picker(t, target="home")
+                elif action == "tap":
+                    self._toggle_home_display(t)
 
     def _trigger(self, name: str, t: float) -> None:
         if name == "mode":
@@ -338,17 +381,42 @@ class BedsideClock:
         self.wifi_screen_until = t + self.wifi_status_seconds
         self._wifi_checked = -1e9
 
-    def _open_timezone_picker(self, t: float) -> None:
-        log.info("Timezone gesture recognised — opening Region / City picker")
-        current = self.tz.get()
+    def _toggle_home_display(self, t: float) -> None:
+        if self.home_show_until and t < self.home_show_until:
+            self.home_show_until = 0.0
+            self.home_hint_until = 0.0
+            self._last_frame_key = None
+            return
+        if not self.home_zone:
+            log.info("Home timezone tap — not set yet")
+            self.home_hint_until = t + max(3.0, self.home_show_seconds)
+            self.home_show_until = 0.0
+        else:
+            log.info("Home timezone tap — showing %s", self.home_zone)
+            self.home_show_until = t + self.home_show_seconds if self.home_show_seconds else t + 3600
+            self.home_hint_until = 0.0
+        self._last_frame_key = None
+
+    def _open_timezone_picker(self, t: float, target: str = "local") -> None:
+        self.tz_target = target
+        label = "home" if target == "home" else "local"
+        log.info("Timezone gesture recognised — opening %s Region / City picker", label)
+        if target == "home":
+            current = self.home_zone or self.tz.get()
+        else:
+            current = self.tz.get()
         zones = self.tz.list_zones()
         if not zones:
-            self.tz_picker = TimezonePicker.from_zones(self.width, self.height, [], current)
+            self.tz_picker = TimezonePicker.from_zones(
+                self.width, self.height, [], current, target=target
+            )
             self.tz_picker.phase = "error"
             self.tz_picker.message = "No timezones found (install tzdata)"
             self.tz_screen_until = t + max(4.0, self.tz_status_seconds)
         else:
-            self.tz_picker = TimezonePicker.from_zones(self.width, self.height, zones, current)
+            self.tz_picker = TimezonePicker.from_zones(
+                self.width, self.height, zones, current, target=target
+            )
             self.tz_screen_until = 0.0
         self.mode = "timezone"
         self._last_frame_key = None
@@ -369,13 +437,28 @@ class BedsideClock:
                 self.tz_picker = None
             elif action == "apply" and picker.selected_zone:
                 zone = picker.selected_zone
-                log.info("Setting timezone to %s", zone)
-                self.tz.set_timezone(zone)
+                if picker.target == "home":
+                    log.info("Setting home timezone to %s", zone)
+                    try:
+                        save_home_zone(self.config_path, zone)
+                        self.home_zone = zone
+                        picker.mark_done(zone)
+                        self.tz_screen_until = t + self.tz_status_seconds
+                    except OSError as exc:
+                        picker.mark_error(str(exc))
+                        self.tz_screen_until = t + max(4.0, self.tz_status_seconds)
+                else:
+                    log.info("Setting timezone to %s", zone)
+                    self.tz.set_timezone(zone)
         self._last_frame_key = None
 
     def _poll_timezone_apply(self, t: float) -> None:
         picker = self.tz_picker
-        if picker is None or picker.phase != "applying" or self.tz.busy:
+        if picker is None or picker.phase != "applying":
+            return
+        if picker.target == "home":
+            return
+        if self.tz.busy:
             return
         if self.tz.error:
             picker.mark_error(self.tz.error)
@@ -448,6 +531,10 @@ class BedsideClock:
         colors = self._palette(night, peeking)
         self.canvas.fill(colors["background"])
 
+        banner_h = 0
+        if self.wifi_banner and self.wifi_is_on:
+            banner_h = self._draw_radios_banner()
+
         time_str, ampm = self._format_time(now)
         date_fmt = self.cfg["time_format"].get("date", "%A, %B %-d")
         date_str = _strftime_safe(now, date_fmt)
@@ -468,6 +555,8 @@ class BedsideClock:
                 ampm_rect = ampm_surf.get_rect(midtop=(cx, time_rect.bottom + 4))
             self.canvas.blit(ampm_surf, ampm_rect)
 
+        self._draw_home_line(colors, banner_h, time_rect.top, t)
+
         date_rect = date_surf.get_rect(center=(cx, int(self.height * 0.68)))
         self.canvas.blit(date_surf, date_rect)
 
@@ -481,21 +570,58 @@ class BedsideClock:
             2,
         )
 
-        if self.wifi_banner and self.wifi_is_on:
-            self._draw_radios_banner()
-
         for gesture in self.gestures.values():
             self._draw_gesture_feedback(gesture, colors["accent"], t)
         if self.center_gesture is not None:
             self._draw_center_feedback(self.center_gesture, colors["accent"], t)
+        if self.home_gesture is not None:
+            self._draw_center_feedback(self.home_gesture, colors["accent"], t)
         self._present()
 
-    def _draw_radios_banner(self) -> None:
-        """Full-width red strip so it's obvious the radio is still up."""
+    def _draw_radios_banner(self) -> int:
+        """Full-width red strip so it's obvious the radio is still up. Returns height."""
         height = max(28, self.small_font.get_height() + 10)
         pygame.draw.rect(self.canvas, (196, 30, 30), (0, 0, self.width, height))
         label = self.small_font.render("Radios On", True, (255, 255, 255))
         self.canvas.blit(label, label.get_rect(center=(self.width // 2, height // 2)))
+        return height
+
+    def _draw_home_line(
+        self,
+        colors: dict[str, tuple[int, int, int]],
+        banner_h: int,
+        time_top: int,
+        t: float,
+    ) -> None:
+        """Home time sits above the main clock and below the Radios On banner."""
+        showing = self.home_show_until and t < self.home_show_until
+        hinting = self.home_hint_until and t < self.home_hint_until
+        if not showing and not hinting:
+            return
+        if hinting and not showing:
+            text = "Long-press corner to set home"
+            color = colors["date"]
+        else:
+            home_dt = home_now(self.home_zone)
+            if home_dt is None:
+                text = "Home timezone unavailable"
+                color = colors["date"]
+            else:
+                time_str, ampm = self._format_time(home_dt)
+                city = home_label(self.home_zone)
+                stamp = f"{time_str} {ampm}".strip()
+                text = f"Home · {city} · {stamp}"
+                color = colors["accent"]
+        surf = self.small_font.render(text[:48], True, color)
+        # Prefer just under the banner; keep clear of the main time digits.
+        y = banner_h + 10
+        max_bottom = time_top - 6
+        rect = surf.get_rect(midtop=(self.width // 2, y))
+        if rect.bottom > max_bottom:
+            rect.bottom = max_bottom
+        if rect.top < banner_h + 2:
+            rect.top = banner_h + 2
+        self.canvas.blit(surf, rect)
 
     def _draw_gesture_feedback(
         self, g: CornerGesture, color: tuple[int, int, int], t: float
@@ -693,8 +819,11 @@ class BedsideClock:
         if self.center_gesture is not None:
             x0, y0, x1, y1 = self.center_gesture.rect
             pygame.draw.rect(self.canvas, (180, 140, 90), (x0, y0, x1 - x0, y1 - y0), 2)
+        if self.home_gesture is not None:
+            x0, y0, x1, y1 = self.home_gesture.rect
+            pygame.draw.rect(self.canvas, (140, 180, 120), (x0, y0, x1 - x0, y1 - y0), 2)
         hint = self.small_font.render(
-            "Corners = wallet/Wi‑Fi · Center = timezone", True, (180, 190, 200)
+            "BR wallet · TL Wi‑Fi · BL home · Center TZ", True, (180, 190, 200)
         )
         self.canvas.blit(hint, hint.get_rect(center=(self.width // 2, 24)))
         if self.last_touch is not None:
@@ -727,6 +856,7 @@ class BedsideClock:
                 return ("timezone", None)
             return (
                 "timezone",
+                picker.target,
                 picker.phase,
                 picker.region,
                 round(picker.scroll),
@@ -742,8 +872,18 @@ class BedsideClock:
             if self.center_gesture is not None
             else None
         )
+        home = (
+            (self.home_gesture.state, round(self.home_gesture.progress(t) * 10))
+            if self.home_gesture is not None
+            else None
+        )
+        home_line = (
+            math.ceil(self.home_show_until - t) if self.home_show_until else 0,
+            math.ceil(self.home_hint_until - t) if self.home_hint_until else 0,
+            self.home_zone,
+        )
         wifi = (self.wifi_is_on, self._wifi_minutes_left(t))
-        return ("clock", now.second, self._peeking_now(), gestures, center, wifi)
+        return ("clock", now.second, self._peeking_now(), gestures, center, home, home_line, wifi)
 
     def run(self) -> int:
         self._apply_backlight(False, False)
@@ -757,6 +897,12 @@ class BedsideClock:
                     gesture.tick(t)
                 if self.center_gesture is not None:
                     self.center_gesture.tick(t)
+                if self.home_gesture is not None:
+                    self.home_gesture.tick(t)
+                if self.home_show_until and t >= self.home_show_until:
+                    self.home_show_until = 0.0
+                if self.home_hint_until and t >= self.home_hint_until:
+                    self.home_hint_until = 0.0
                 if self.mode == "test" and t >= self.test_until:
                     if self._start_wallet_handoff(t):
                         return 0
@@ -869,7 +1015,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.windowed:
         config["display"]["fullscreen"] = False
 
-    app = BedsideClock(config)
+    app = BedsideClock(config, config_path=config_path)
     if args.touch_test:
         return app.run_touch_test()
     return app.run()

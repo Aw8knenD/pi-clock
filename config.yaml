@@ -92,6 +92,16 @@ timezone:
   # Confirmation screen after a successful change (tap to close early).
   status_seconds: 4
 
+home_timezone:
+  # Travel: short tap bottom-left shows home time above the clock;
+  # long-press the same corner opens Region → City to set home (OS zone unchanged).
+  enabled: true
+  zone: ""
+  corner: bottom_left
+  corner_size: 90
+  hold_seconds: 1.5
+  show_seconds: 12
+
 fonts:
   # Leave empty to use bundled DejaVu / pygame default fallbacks.
   time_font: ""

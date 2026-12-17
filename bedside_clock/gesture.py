@@ -15,15 +15,15 @@ def center_rect(size: int, width: int, height: int) -> tuple[int, int, int, int]
     return x0, y0, x0 + side, y0 + side
 
 
-class CenterLongPress:
-    """Hold the screen center, then release to fire (no tap sequence)."""
+class ZonePress:
+    """Press a rectangular hot zone: short tap or long-press on release."""
 
     IDLE = "idle"
     PRESSING = "pressing"
     HELD = "held"
 
-    def __init__(self, width: int, height: int, size: int = 140, hold_seconds: float = 1.5) -> None:
-        self.rect = center_rect(size, width, height)
+    def __init__(self, rect: tuple[int, int, int, int], hold_seconds: float = 1.5) -> None:
+        self.rect = rect
         self.hold_seconds = float(hold_seconds)
         self.slack = 24
         self._reset()
@@ -51,12 +51,17 @@ class CenterLongPress:
         if self.state in (self.PRESSING, self.HELD) and not self.in_zone(x, y, self.slack):
             self._reset()
 
-    def on_up(self, t: float) -> bool:
-        """Return True when a completed long-press is released."""
+    def on_up(self, t: float) -> str | None:
+        """Return ``\"tap\"``, ``\"hold\"``, or None."""
         self.tick(t)
-        fired = self.state == self.HELD
+        if self.state == self.HELD:
+            self._reset()
+            return "hold"
+        if self.state == self.PRESSING:
+            self._reset()
+            return "tap"
         self._reset()
-        return fired
+        return None
 
     def progress(self, t: float) -> float:
         if self.state == self.PRESSING:
@@ -64,6 +69,31 @@ class CenterLongPress:
         if self.state == self.HELD:
             return 1.0
         return 0.0
+
+
+class CenterLongPress(ZonePress):
+    """Hold the screen center, then release to fire (no tap sequence)."""
+
+    def __init__(self, width: int, height: int, size: int = 140, hold_seconds: float = 1.5) -> None:
+        super().__init__(center_rect(size, width, height), hold_seconds=hold_seconds)
+
+    def on_up(self, t: float) -> bool:  # type: ignore[override]
+        """Return True when a completed long-press is released."""
+        return super().on_up(t) == "hold"
+
+
+class CornerPress(ZonePress):
+    """Short tap or long-press in a named corner."""
+
+    def __init__(
+        self,
+        corner: str,
+        width: int,
+        height: int,
+        size: int = 90,
+        hold_seconds: float = 1.5,
+    ) -> None:
+        super().__init__(corner_rect(corner, size, width, height), hold_seconds=hold_seconds)
 
 
 

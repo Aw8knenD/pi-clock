@@ -59,9 +59,10 @@ if command -v rsync >/dev/null 2>&1; then
     --exclude '.venv' \
     --exclude '__pycache__' \
     --exclude '*.pyc' \
+    --exclude 'home.zone' \
     "${ROOT}/" "${INSTALL_DIR}/"
 else
-  find "${INSTALL_DIR}" -mindepth 1 -maxdepth 1 ! -name '.venv' -exec rm -rf {} +
+  find "${INSTALL_DIR}" -mindepth 1 -maxdepth 1 ! -name '.venv' ! -name 'home.zone' -exec rm -rf {} +
   cp -a "${ROOT}/." "${INSTALL_DIR}/"
   rm -rf "${INSTALL_DIR}/.git" "${INSTALL_DIR}/.venv"
   find "${INSTALL_DIR}" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
