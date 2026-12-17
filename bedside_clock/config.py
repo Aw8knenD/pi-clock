@@ -79,6 +79,14 @@ DEFAULTS: dict[str, Any] = {
         # Red "Radios On" banner across the top of the clock while Wi‑Fi is up.
         "banner": True,
     },
+    "timezone": {
+        # Long-press the center of the screen → Region → City scroller.
+        "gesture_enabled": True,
+        "hold_seconds": 1.5,
+        "center_size": 140,
+        # How long the confirmation stays up after a successful change.
+        "status_seconds": 4,
+    },
     "fonts": {
         "time_font": "",
         "date_font": "",

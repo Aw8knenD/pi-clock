@@ -1,0 +1,60 @@
+#!/bin/sh
+# Root helper for the clock's timezone picker. Installed to /usr/local/sbin
+# (root-owned) and allowed via /etc/sudoers.d/bedside-clock.
+set -eu
+
+ZONEINFO="${ZONEINFO:-/usr/share/zoneinfo}"
+
+usage() {
+  echo "usage: bedside-timezone get|list|set <Area/Location>" >&2
+  exit 2
+}
+
+is_safe_zone() {
+  # Must look like Area/Location (optional deeper path); no .. or absolute tricks.
+  case "$1" in
+    ""|*..*|/*|*\\*) return 1 ;;
+  esac
+  case "$1" in
+    */*) ;;
+    *) return 1 ;;
+  esac
+  [ -f "${ZONEINFO}/$1" ] || [ -L "${ZONEINFO}/$1" ]
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  get)
+    if command -v timedatectl >/dev/null 2>&1; then
+      timedatectl show -p Timezone --value 2>/dev/null && exit 0
+    fi
+    if [ -L /etc/localtime ]; then
+      target="$(readlink /etc/localtime)"
+      echo "${target#*zoneinfo/}"
+      exit 0
+    fi
+    echo "UTC"
+    ;;
+  list)
+    # One IANA name per line (Area/Location…); skip posix/right duplicates.
+    find "$ZONEINFO" -type f ! -path '*/posix/*' ! -path '*/right/*' \
+      ! -name 'localtime' ! -name 'tzdata.zi' ! -name 'leap*' ! -name '+*' \
+      2>/dev/null | sed "s|^${ZONEINFO}/||" | awk -F/ 'NF >= 2' | sort -u
+    ;;
+  set)
+    zone="${2:-}"
+    if ! is_safe_zone "$zone"; then
+      echo "invalid or unknown timezone: ${zone}" >&2
+      exit 1
+    fi
+    if command -v timedatectl >/dev/null 2>&1; then
+      timedatectl set-timezone "$zone"
+    else
+      ln -sfn "${ZONEINFO}/${zone}" /etc/localtime
+    fi
+    echo "$zone"
+    ;;
+  *)
+    usage
+    ;;
+esac

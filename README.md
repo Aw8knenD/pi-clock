@@ -93,6 +93,7 @@ Useful knobs:
 | `touch.swap_xy` / `invert_x` / `invert_y` | Fix touch axes if `--touch-test` shows taps landing wrong |
 | `gesture.*` | Hot corner, hold time, tap count, countdown, idle return, `handoff` |
 | `wifi.*` | Wi‑Fi gesture corner, auto-off minutes, status-screen time, `banner` |
+| `timezone.*` | Center long-press → Region / City scroller (`hold_seconds`, `center_size`) |
 
 LCD (F)’s framebuffer is native **320×480 portrait**. The clock draws a **480×320 landscape** UI and rotates it onto the panel (`rotate: 270` by default). If landscape looks upside-down on your stand, use `90`. For portrait, set `width: 320`, `height: 480`, and `rotate: 0` (or `180`).
 
@@ -146,6 +147,16 @@ Tap anywhere to close the status screen. The radio state survives reboots, so th
 
 Turn radios off with the gesture, `sudo bedside-wifi off`, or `sudo rfkill block wifi` — **not** `dtoverlay=disable-wifi` in `config.txt`, which removes the radio until you edit the file and reboot. Bluetooth isn’t touched; to turn it off for good add `dtoverlay=disable-bt` to `/boot/firmware/config.txt`.
 
+## Timezone (center long-press)
+
+Long-press the **center** of the screen (~1.5 s — a ring fills in), then release:
+
+1. A **Region** list appears (scroll / tap).
+2. Tap a region → **City** list (Back returns to regions).
+3. Tap a city → sets the OS timezone via `timedatectl` (`bedside-timezone` helper). The clock and night mode follow immediately.
+
+Cancel from the footer, or tap to dismiss the confirmation. Disable with `timezone.gesture_enabled: false`. Manual: `sudo bedside-timezone get` / `sudo bedside-timezone set Europe/London`.
+
 If backlight does not dim, find a writable brightness node and point config at it:
 
 ```bash
@@ -185,7 +196,7 @@ bedside_clock/     # pygame UI, fb1 output, touch reader, corner gesture, backli
 config.yaml        # Defaults for 480×320 Waveshare LCD (F)
 run_clock.py       # Entry point
 systemd/           # bedside-panel-on + bedside-clock services
-scripts/           # install, panel-on, bedside-wifi, bedside-mode
+scripts/           # install, panel-on, wifi/mode/timezone helpers
 tests/             # Night mode, rotation, gesture, touch scaling
 ```
 

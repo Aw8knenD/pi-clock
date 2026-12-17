@@ -83,6 +83,15 @@ wifi:
   # Red "Radios On" banner across the top of the clock while Wi‑Fi is on.
   banner: true
 
+timezone:
+  # Long-press the center of the screen, release → Region → City scroller.
+  gesture_enabled: true
+  hold_seconds: 1.5
+  # Square hot zone centered on the display (logical landscape pixels).
+  center_size: 140
+  # Confirmation screen after a successful change (tap to close early).
+  status_seconds: 4
+
 fonts:
   # Leave empty to use bundled DejaVu / pygame default fallbacks.
   time_font: ""

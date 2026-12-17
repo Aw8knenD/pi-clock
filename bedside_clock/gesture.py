@@ -1,10 +1,70 @@
-"""Hidden corner gesture: long-press a corner, then tap it N times."""
+"""Hidden gestures: corner hold+taps, and center long-press."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 CORNERS = ("top_left", "top_right", "bottom_left", "bottom_right")
+
+
+def center_rect(size: int, width: int, height: int) -> tuple[int, int, int, int]:
+    """Return (x0, y0, x1, y1) of a square hot zone centered on the display."""
+    side = max(40, min(size, width, height))
+    x0 = (width - side) // 2
+    y0 = (height - side) // 2
+    return x0, y0, x0 + side, y0 + side
+
+
+class CenterLongPress:
+    """Hold the screen center, then release to fire (no tap sequence)."""
+
+    IDLE = "idle"
+    PRESSING = "pressing"
+    HELD = "held"
+
+    def __init__(self, width: int, height: int, size: int = 140, hold_seconds: float = 1.5) -> None:
+        self.rect = center_rect(size, width, height)
+        self.hold_seconds = float(hold_seconds)
+        self.slack = 24
+        self._reset()
+
+    def _reset(self) -> None:
+        self.state = self.IDLE
+        self.press_start = 0.0
+
+    def in_zone(self, x: float, y: float, slack: int = 0) -> bool:
+        x0, y0, x1, y1 = self.rect
+        return x0 - slack <= x < x1 + slack and y0 - slack <= y < y1 + slack
+
+    def tick(self, t: float) -> None:
+        if self.state == self.PRESSING and t - self.press_start >= self.hold_seconds:
+            self.state = self.HELD
+
+    def on_down(self, x: float, y: float, t: float) -> None:
+        self.tick(t)
+        if self.state == self.IDLE and self.in_zone(x, y):
+            self.state = self.PRESSING
+            self.press_start = t
+
+    def on_move(self, x: float, y: float, t: float) -> None:
+        self.tick(t)
+        if self.state in (self.PRESSING, self.HELD) and not self.in_zone(x, y, self.slack):
+            self._reset()
+
+    def on_up(self, t: float) -> bool:
+        """Return True when a completed long-press is released."""
+        self.tick(t)
+        fired = self.state == self.HELD
+        self._reset()
+        return fired
+
+    def progress(self, t: float) -> float:
+        if self.state == self.PRESSING:
+            return min(1.0, (t - self.press_start) / self.hold_seconds)
+        if self.state == self.HELD:
+            return 1.0
+        return 0.0
+
 
 
 @dataclass(frozen=True)
