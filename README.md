@@ -71,7 +71,7 @@ sudo -u "$USER" env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 # Ctrl+C, then: sudo systemctl start bedside-clock
 ```
 
-Re-running `install.sh` after a `git pull` keeps your existing settings and **adds any new keys** (for example `gesture:` / `wifi:`) from the package. Your values win on conflict; comments in the old file are replaced by a short header.
+Re-running `install.sh` after a `git pull` keeps your existing settings and **adds any new keys** (for example `gesture:` / `wifi:`) from the package. Your values win on conflict; the installed file keeps the same comments and layout as the package `config.yaml`.
 
 (`disable-screensaver.sh` is only for desktop images — skip it on Lite.)
 
