@@ -80,7 +80,7 @@ If home is not set yet, a short tap shows `Long-press corner to set home`.
 
 ### Wallet handoff
 
-Needs PiWalletSV Pro with `piwallet-touch.service` installed and **disabled on boot** (`install.sh` does that if the unit exists).
+Needs PiWalletSV Pro installed from the **original source repo** (see [Install PiWalletSV](#3-install-piwalletsv-clock--wallet)), with `piwallet-touch.service` present and **disabled on boot** (`install.sh` does that if the unit exists). Sealed PiWalletSV SD images cannot be used for this dual-mode setup.
 
 Hold + 3 taps in the **bottom-right** corner. The clock shows a 10-second countdown, then stops, forces Wi‑Fi off, and starts the wallet:
 
@@ -94,6 +94,7 @@ After `gesture.wallet_idle_minutes` with no touch, the wallet stops and the cloc
 | --- | --- |
 | Raspberry Pi 3B | OS Lite 64-bit (Trixie recommended) |
 | Waveshare 3.5″ LCD **(F)** | ST7796S + GT911 capacitive touch |
+| ArduCam OV5647 | Needed only if you install PiWalletSV for QR signing |
 | Power | Official 5V / 2.5A supply |
 
 ### 1. Confirm the panel before installing the clock
@@ -160,6 +161,66 @@ sudo -u "$USER" env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 Re-running `install.sh` after a `git pull origin main` (from Origin) keeps your existing settings and **adds any new keys** (for example `gesture:` / `wifi:` / `timezone:` / `home_timezone:`) from the package. Your values win on conflict; the installed file keeps the same comments and layout as the package `config.yaml`.
 
 (`disable-screensaver.sh` is only for desktop images — skip it on Lite.)
+
+### 3. Install PiWalletSV (clock + wallet)
+
+Wallet handoff needs **PiWalletSV Pro** on the same SD card as the clock. Install it from the **original PiWalletSV repository**, not from a ready-made wallet image.
+
+**Use the original repo:** [https://github.com/mohrt/PiWalletSV](https://github.com/mohrt/PiWalletSV)
+
+**Do not flash the PiWalletSV SD images** (the `.img.xz` files on [GitHub Releases](https://github.com/mohrt/PiWalletSV/releases), including the `pro-pi3` image). Those images wipe the card, boot straight into the wallet, and turn SSH / radios off. That replaces this clock install. Dual-mode needs a normal Raspberry Pi OS Lite card, then the clock, then PiWalletSV from source.
+
+#### If this Pi is already a wallet-only setup
+
+A wallet-only card (sealed image or a Pi that boots only PiWalletSV) **cannot** be converted in place without losing the card contents.
+
+1. **Back up every wallet** before you change anything:
+   - Write down each wallet’s **mnemonic** (12 or 24 words).
+   - Also make a USB backup if you can: wallet **Settings → Maintenance → USB backup → Backup to USB**.
+   - Keep the vault **PIN**. USB restore and a copied `vault.bin` both need that PIN.
+   - Optional fallback: copy `~/.piwallet/vault.bin` off the card while the Pi is shut down. The file is encrypted; you still need the same PIN.
+2. Flash a fresh **Raspberry Pi OS Lite 64-bit** card (not a PiWalletSV image).
+3. Bring the panel up, install **this clock**, then install PiWalletSV from the original repo (below).
+4. **Restore every wallet** after both installs: create/unlock the vault, then **Restore** each mnemonic, or restore the USB backup / `vault.bin` with the same PIN.
+
+Do not skip the backup. Reflashing or starting over from a wallet-only card without mnemonics or a USB/`vault.bin` backup means those wallets cannot be recovered from the Pi.
+
+#### Install from the original repo
+
+The clock should already be installed and the panel working. SSH in with Wi‑Fi on, then:
+
+```bash
+cd ~
+git clone https://github.com/mohrt/PiWalletSV.git
+cd PiWalletSV
+sudo bash deploy/provision-pi.sh --product pro --src "$(pwd)" \
+  --keep-ssh --keep-radios
+```
+
+`--product pro` is the Pi 3 + LCD (F) build. `--keep-ssh` and `--keep-radios` are required here: the sealed-image defaults would disable SSH and Wi‑Fi, which the clock needs for updates and NTP.
+
+Then put the clock back in charge of boot (wallet stays installed, but does not start until the handoff gesture):
+
+```bash
+cd ~/bedside-clock   # or ~/pi-clock
+sudo ./scripts/install.sh
+sudo systemctl disable piwallet-touch.service
+sudo systemctl enable bedside-clock.service
+sudo reboot
+```
+
+After reboot the clock should come up. Confirm:
+
+```bash
+systemctl is-enabled bedside-clock piwallet-touch
+systemctl is-active bedside-clock
+```
+
+`bedside-clock` should be `enabled` / `active`. `piwallet-touch` should be `disabled` (inactive until you use the bottom-right gesture).
+
+First wallet open will ask you to accept the disclaimer and set or enter the vault PIN, then restore or create wallets as above.
+
+PiWalletSV is a separate project. Read its disclaimer and docs in that repo before putting funds on the device. Dual-mode is not the sealed air-gapped image: the clock can turn Wi‑Fi on, so treat this SD card as less locked-down than a wallet-only PiWalletSV install.
 
 ## Configure
 
