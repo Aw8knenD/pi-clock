@@ -121,26 +121,35 @@ sudo timedatectl set-ntp true
 
 ### 2. Install the clock
 
-Source of truth is **Cursor Origin** (not GitHub):
+The repo is **PiClockSV**. Source of truth is **Cursor Origin** (not GitHub):
 
 ```bash
 cd ~
-git clone https://origin.cursor.com/44riverrd/pi-clock.git bedside-clock
+git clone https://origin.cursor.com/44riverrd/PiClockSV.git bedside-clock
 cd bedside-clock
 sudo ./scripts/install.sh
 # Log out/in or reboot so video/input groups apply
 sudo reboot
 ```
 
-If `git clone` asks you to sign in, run `origin auth login` on the Pi first (or use an Origin credential / token your account already has). To retarget an old GitHub clone:
+If `git clone` asks you to sign in, run `origin auth login` on the Pi first (or use an Origin credential / token your account already has).
+
+The old names `pi-clock` still redirect for a while. Update an existing clone so `git pull` and `git push` use the new URLs:
 
 ```bash
-cd ~/pi-clock   # or ~/bedside-clock
-git remote set-url origin https://origin.cursor.com/44riverrd/pi-clock.git
+cd ~/bedside-clock   # or ~/pi-clock
+git remote -v
+git remote set-url origin https://origin.cursor.com/44riverrd/PiClockSV.git
+# only if you also keep a remote named cursor:
+git remote set-url cursor https://origin.cursor.com/44riverrd/PiClockSV.git
+# only if you added a GitHub remote:
+git remote set-url github https://github.com/Aw8kenD/PiClockSV.git
 git fetch origin
 git checkout main
 git pull origin main
 ```
+
+GitHub copy: [https://github.com/Aw8kenD/PiClockSV](https://github.com/Aw8kenD/PiClockSV). The folder on the Pi can stay `bedside-clock` or `pi-clock`; renaming the remote repo does not rename that directory.
 
 After reboot:
 
