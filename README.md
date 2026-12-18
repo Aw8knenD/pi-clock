@@ -88,6 +88,8 @@ Hold + 3 taps in the **bottom-right** corner. The clock shows a 10-second countd
 
 After `gesture.wallet_idle_minutes` with no touch, the wallet stops and the clock returns. PiWalletSV’s own sleep timeout can fight that — turn it off in the wallet settings if the PIN screen comes back too soon.
 
+In the wallet, **Settings → Maintenance → Airgap status** will usually show **Wi‑Fi** and **Bluetooth** as **Active** on this clock+wallet card. That is expected; see [Airgap status after the clock is installed](#airgap-status-after-the-clock-is-installed).
+
 ## Hardware
 
 | Piece | Notes |
@@ -219,6 +221,19 @@ systemctl is-active bedside-clock
 `bedside-clock` should be `enabled` / `active`. `piwallet-touch` should be `disabled` (inactive until you use the bottom-right gesture).
 
 First wallet open will ask you to accept the disclaimer and set or enter the vault PIN, then restore or create wallets as above.
+
+#### Airgap status after the clock is installed
+
+On a wallet-only PiWalletSV image, **Settings → Maintenance → Airgap status** is meant to show **Air-gapped**, with Wi‑Fi, Bluetooth, and Network **Disabled**. That screen checks for a sealed appliance: radio drivers unloaded, boot overlays such as `dtoverlay=disable-wifi` / `disable-bt`, radio services stopped, and no wireless interfaces.
+
+After this clock is installed, the same screen will usually **not** look like that. Expect **Wi‑Fi** and **Bluetooth** to read **Active** (and often a BREACH / `!!` header). That is normal for clock+wallet dual-mode:
+
+- The clock needs the radios present so the top-left gesture can turn Wi‑Fi on for SSH and NTP.
+- Install uses `--keep-radios`, so the sealed-image radio disable never runs.
+- Wallet handoff only soft-blocks **Wi‑Fi**. It does not unload drivers, does not add boot overlays, and does not turn Bluetooth off.
+- Making Airgap status all-green would mean permanently disabling radios in boot config, which would break the clock’s Wi‑Fi gesture until you edit the file and reboot.
+
+Use the clock Wi‑Fi gesture (or `sudo bedside-wifi off`) so the radio is off before you sign.
 
 PiWalletSV is a separate project. Read its disclaimer and docs in that repo before putting funds on the device. Dual-mode is not the sealed air-gapped image: the clock can turn Wi‑Fi on, so treat this SD card as less locked-down than a wallet-only PiWalletSV install.
 
