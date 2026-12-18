@@ -28,8 +28,9 @@ def last_error(*, consume: bool = False) -> str:
 def switch_to_wallet(helper: str = HELPER) -> tuple[bool, str]:
     """Preflight, then start the handoff helper detached.
 
-    The helper turns Wi‑Fi off, waits for this clock process to exit, then
-    starts ``piwallet-touch`` and schedules the return-to-clock timer.
+    The helper turns Wi‑Fi and Bluetooth off, waits for this clock process
+    to exit, then starts ``piwallet-touch`` and schedules the return-to-clock
+    timer. Bluetooth stays off when the clock returns.
     Must not block on ``systemctl stop bedside-clock`` (that would deadlock).
     """
     if not Path(helper).is_file():

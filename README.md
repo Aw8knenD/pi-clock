@@ -82,11 +82,11 @@ If home is not set yet, a short tap shows `Long-press corner to set home`.
 
 Needs PiWalletSV Pro installed from the **original source repo** (see [Install PiWalletSV](#3-install-piwalletsv-clock--wallet)), with `piwallet-touch.service` present and **disabled on boot** (`install.sh` does that if the unit exists). Sealed PiWalletSV SD images cannot be used for this dual-mode setup.
 
-Hold + 3 taps in the **bottom-right** corner. The clock shows a 10-second countdown, then stops, forces Wi‑Fi off, and starts the wallet:
+Hold + 3 taps in the **bottom-right** corner. The clock shows a 10-second countdown, then stops, turns **Wi‑Fi and Bluetooth** off, and starts the wallet:
 
 ![Wallet countdown](docs/screenshots/wallet-countdown.png)
 
-After `gesture.wallet_idle_minutes` with no touch, the wallet stops and the clock returns. PiWalletSV’s own sleep timeout can fight that — turn it off in the wallet settings if the PIN screen comes back too soon.
+After `gesture.wallet_idle_minutes` with no touch, the wallet stops and the clock returns. Bluetooth stays off when the clock comes back. PiWalletSV’s own sleep timeout can fight that — turn it off in the wallet settings if the PIN screen comes back too soon.
 
 In the wallet, **Settings → Maintenance → Airgap status** will usually show **Wi‑Fi** and **Bluetooth** as **Active** on this clock+wallet card. That is expected; see [Airgap status after the clock is installed](#airgap-status-after-the-clock-is-installed).
 
@@ -239,10 +239,10 @@ After this clock is installed, the same screen will usually **not** look like th
 
 - The clock needs the radios present so the top-left gesture can turn Wi‑Fi on for SSH and NTP.
 - Install uses `--keep-radios`, so the sealed-image radio disable never runs.
-- Wallet handoff only soft-blocks **Wi‑Fi**. It does not unload drivers, does not add boot overlays, and does not turn Bluetooth off.
+- Wallet handoff soft-blocks **Wi‑Fi and Bluetooth** and stops the Bluetooth services. It does not unload radio drivers or add the sealed-image boot overlays and module blacklists.
 - Making Airgap status all-green would mean permanently disabling radios in boot config, which would break the clock’s Wi‑Fi gesture until you edit the file and reboot.
 
-Use the clock Wi‑Fi gesture (or `sudo bedside-wifi off`) so the radio is off before you sign.
+Handoff already turns both radios off before the wallet starts. The top-left gesture (or `sudo bedside-wifi off`) also turns Wi‑Fi off while the clock is showing.
 
 PiWalletSV is a separate project. Read its disclaimer and docs in that repo before putting funds on the device. Dual-mode is not the sealed air-gapped image: the clock can turn Wi‑Fi on, so treat this SD card as less locked-down than a wallet-only PiWalletSV install.
 
@@ -298,10 +298,10 @@ A crosshair follows each touch and the hot zones are outlined. If the crosshair 
 | Helper | Use |
 | --- | --- |
 | `sudo bedside-wifi on\|off` | Wi‑Fi radio |
-| `sudo bedside-mode wallet\|clock` | Switch apps by hand |
+| `sudo bedside-mode wallet\|clock` | Switch apps by hand; `wallet` turns Wi‑Fi and Bluetooth off |
 | `sudo bedside-timezone get\|set Area/City` | OS timezone |
 
-Turn radios off with the gesture, `sudo bedside-wifi off`, or `sudo rfkill block wifi` — **not** `dtoverlay=disable-wifi` in `config.txt`, which removes the radio until you edit the file and reboot. Bluetooth isn’t touched; to turn it off for good add `dtoverlay=disable-bt` to `/boot/firmware/config.txt`.
+Turn Wi‑Fi off with the gesture, `sudo bedside-wifi off`, or `sudo rfkill block wifi` — **not** `dtoverlay=disable-wifi` in `config.txt`, which removes the radio until you edit the file and reboot. Wallet handoff also blocks Bluetooth and leaves it off when the clock returns. To use Bluetooth again: `sudo rfkill unblock bluetooth` and `sudo systemctl start bluetooth`. To remove the Bluetooth hardware until the next boot-config edit, add `dtoverlay=disable-bt` to `/boot/firmware/config.txt`.
 
 If backlight does not dim, find a writable brightness node and point config at it:
 

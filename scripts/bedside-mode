@@ -3,8 +3,8 @@
 # Installed to /usr/local/sbin and allowed via /etc/sudoers.d/bedside-clock.
 #
 #   bedside-mode check    — verify wallet unit + helpers (no switch)
-#   bedside-mode wallet   — radios off, start wallet, start touch idle watch
-#   bedside-mode clock    — stop wallet + idle watch, start clock
+#   bedside-mode wallet   — Wi‑Fi and Bluetooth off, start wallet, start touch idle watch
+#   bedside-mode clock    — stop wallet + idle watch, start clock (radios stay as they are)
 set -eu
 
 CONFIG="${BEDSIDE_CLOCK_CONFIG:-/opt/bedside-clock/config.yaml}"
@@ -15,6 +15,7 @@ WIFI_HELPER="/usr/local/sbin/bedside-wifi"
 IDLE_WATCH="/usr/local/sbin/bedside-idle-watch"
 LOG="${BEDSIDE_MODE_LOG:-/var/log/bedside-mode.log}"
 ERR_FILE="${BEDSIDE_MODE_ERR:-/run/bedside-mode-error}"
+RFKILL_ROOT="${BEDSIDE_RFKILL_ROOT:-/sys/class/rfkill}"
 
 log() {
   msg="$(date -Iseconds) $*"
@@ -112,6 +113,51 @@ wifi_off() {
   fi
 }
 
+bluetooth_off() {
+  # Soft-block first so the radio cannot transmit while services stop.
+  rfkill block bluetooth 2>/dev/null || true
+  if command -v bluetoothctl >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+    timeout 5 bluetoothctl power off >/dev/null 2>&1 || true
+  fi
+  systemctl stop bluetooth.service 2>/dev/null || true
+  systemctl stop hciuart.service 2>/dev/null || true
+  # Stopping a service can race with a late unblock; block again.
+  rfkill block bluetooth 2>/dev/null || true
+}
+
+bluetooth_blocked() {
+  # True when every bluetooth rfkill device is soft- or hard-blocked,
+  # or when no bluetooth rfkill device is registered.
+  found_open=0
+  for dev in "$RFKILL_ROOT"/rfkill*; do
+    [ -e "$dev/type" ] || continue
+    kind="$(cat "$dev/type" 2>/dev/null || true)"
+    [ "$kind" = "bluetooth" ] || continue
+    soft="$(cat "$dev/soft" 2>/dev/null || echo 0)"
+    hard="$(cat "$dev/hard" 2>/dev/null || echo 0)"
+    if [ "$soft" != "1" ] && [ "$hard" != "1" ]; then
+      found_open=1
+    fi
+  done
+  [ "$found_open" -eq 0 ]
+}
+
+radios_off() {
+  wifi_off
+  bluetooth_off
+  if ! bluetooth_blocked; then
+    # One short retry: rfkill state can lag the block command.
+    sleep 0.2
+    bluetooth_off
+  fi
+  if ! bluetooth_blocked; then
+    fail "could not turn Bluetooth off"
+    return 1
+  fi
+  log "Wi-Fi and Bluetooth off"
+  return 0
+}
+
 panel_on() {
   if [ -x /usr/local/sbin/piwallet-panel-on ]; then
     /usr/local/sbin/piwallet-panel-on || true
@@ -151,6 +197,11 @@ stop_wallet_hard() {
   systemctl reset-failed "$WALLET_UNIT" 2>/dev/null || true
 }
 
+# Tests source this file with BEDSIDE_MODE_LIB=1 and call the helpers directly.
+if [ "${BEDSIDE_MODE_LIB:-}" = "1" ]; then
+  return 0 2>/dev/null || exit 0
+fi
+
 case "${1:-}" in
   check)
     clear_err
@@ -174,7 +225,10 @@ case "${1:-}" in
       systemctl start "$CLOCK_UNIT" || true
       exit 1
     fi
-    wifi_off
+    if ! radios_off; then
+      systemctl start "$CLOCK_UNIT" || true
+      exit 1
+    fi
     stop_helpers
     wait_for_clock_stop
     panel_on
