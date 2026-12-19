@@ -1,4 +1,4 @@
-# Bedside clock (Raspberry Pi 3B + Waveshare 3.5″)
+# PiClockSV (Raspberry Pi 3B + Waveshare 3.5″)
 
 Fullscreen Python clock for a nightstand Pi: large time and date, warm dim night mode, starts on boot. Occasional Wi‑Fi is enough for NTP. No Docker, no NAS — just the Pi, the panel, and this app.
 
