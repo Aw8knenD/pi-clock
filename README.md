@@ -134,7 +134,7 @@ sudo ./scripts/install.sh
 sudo reboot
 ```
 
-The old GitHub name `pi-clock` still redirects for a while. Point an existing clone at this repo:
+If this Pi already has a clone, point it at this repo:
 
 ```bash
 cd ~/bedside-clock
