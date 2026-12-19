@@ -347,6 +347,7 @@ run_clock.py       # Entry point
 systemd/           # bedside-panel-on + bedside-clock services
 scripts/           # install, panel-on, wifi/mode/timezone helpers
 tests/             # Night mode, rotation, gesture, touch scaling
+3dPrints/          # Optional stand models and slicer preview
 ```
 
 ## Notes
@@ -355,3 +356,17 @@ tests/             # Night mode, rotation, gesture, touch scaling
 - `install.sh` runs the service as the user who invoked `sudo`; override with `SERVICE_USER=youruser`.
 - This project is standalone — it does not use Docker or depend on any WordPress/NAS setup.
 - Screenshots are the 480×320 landscape UI as drawn on the panel.
+
+## Optional 3D-printed stand
+
+A stand for the Pi and Waveshare panel is optional. The clock runs without it. Print files are in [`3dPrints/`](3dPrints/):
+
+| File | Use |
+| --- | --- |
+| [`PiClockSV_Stand.3mf`](3dPrints/PiClockSV_Stand.3mf) | Slicer project |
+| [`PiClockSV.stl`](3dPrints/PiClockSV.stl) | STL mesh |
+| [`PiClockSV_Stand.obj`](3dPrints/PiClockSV_Stand.obj) | OBJ mesh |
+
+![PiClockSV stand in the slicer](3dPrints/PiClockSV_Stand.PNG)
+
+The green pieces in that preview are print supports, not part of the finished stand.
