@@ -1,5 +1,7 @@
 # PiClockSV (Raspberry Pi 3B + Waveshare 3.5″)
 
+I found mohrt's awesome BSV wallet and really wanted to give it a try. My only Raspberry Pi 3B was already being used as a bedside clock that I use when travelling. I didn't really want a permanently air-gapped Pi, because I also use it for occasional home automation tasks like keeping my inkjet printer nozzles from clogging. This version allows Wi‑Fi to be turned on with a touchscreen gesture for times when you wish to interface with your Pi, and still use it as a BSV wallet. See the [notes on crypto security changes](#airgap-status-after-the-clock-is-installed) when using this version.
+
 Fullscreen Python clock for a nightstand Pi: large time and date, warm dim night mode, starts on boot. Occasional Wi‑Fi is enough for NTP.
 
 Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lite (Trixie/Bookworm)**. No desktop — pygame renders off-screen and the app writes frames to the panel framebuffer (`/dev/fb1`).
