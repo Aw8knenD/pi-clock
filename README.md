@@ -135,14 +135,12 @@ sudo reboot
 The old GitHub name `pi-clock` still redirects for a while. Point an existing clone at this repo:
 
 ```bash
-cd ~/bedside-clock   # or ~/pi-clock
+cd ~/bedside-clock
 git remote set-url origin https://github.com/Aw8kenD/PiClockSV.git
 git fetch origin
 git checkout main
 git pull origin main
 ```
-
-The folder on the Pi can stay `bedside-clock` or `pi-clock`.
 
 After reboot:
 
@@ -206,7 +204,7 @@ sudo bash deploy/provision-pi.sh --product pro --src "$(pwd)" \
 Then put the clock back in charge of boot (wallet stays installed, but does not start until the handoff gesture):
 
 ```bash
-cd ~/bedside-clock   # or ~/pi-clock
+cd ~/bedside-clock
 sudo ./scripts/install.sh
 sudo systemctl disable piwallet-touch.service
 sudo systemctl enable bedside-clock.service
