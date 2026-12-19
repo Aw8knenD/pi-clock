@@ -1,6 +1,6 @@
 # PiClockSV (Raspberry Pi 3B + Waveshare 3.5″)
 
-Fullscreen Python clock for a nightstand Pi: large time and date, warm dim night mode, starts on boot. Occasional Wi‑Fi is enough for NTP. No Docker, no NAS — just the Pi, the panel, and this app.
+Fullscreen Python clock for a nightstand Pi: large time and date, warm dim night mode, starts on boot. Occasional Wi‑Fi is enough for NTP.
 
 Target stack: **Raspberry Pi 3B + Waveshare 3.5″ LCD (F) + Raspberry Pi OS Lite (Trixie/Bookworm)**. No desktop — pygame renders off-screen and the app writes frames to the panel framebuffer (`/dev/fb1`).
 
@@ -345,7 +345,6 @@ tests/             # Night mode, rotation, gesture, touch scaling
 
 - Designed for **OS Lite** with no desktop: the app writes frames straight to the panel framebuffer (`/dev/fb1`) and reads touch from `/dev/input`. Services run on `multi-user.target`.
 - `install.sh` runs the service as the user who invoked `sudo`; override with `SERVICE_USER=youruser`.
-- This project is standalone — it does not use Docker or depend on any WordPress/NAS setup.
 - Screenshots are the 480×320 landscape UI as drawn on the panel.
 
 ## Optional 3D-printed stand
