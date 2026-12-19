@@ -121,35 +121,28 @@ sudo timedatectl set-ntp true
 
 ### 2. Install the clock
 
-The repo is **PiClockSV**. Source of truth is **Cursor Origin** (not GitHub):
+The repo is **PiClockSV**: [https://github.com/Aw8kenD/PiClockSV](https://github.com/Aw8kenD/PiClockSV)
 
 ```bash
 cd ~
-git clone https://origin.cursor.com/44riverrd/PiClockSV.git bedside-clock
+git clone https://github.com/Aw8kenD/PiClockSV.git bedside-clock
 cd bedside-clock
 sudo ./scripts/install.sh
 # Log out/in or reboot so video/input groups apply
 sudo reboot
 ```
 
-If `git clone` asks you to sign in, run `origin auth login` on the Pi first (or use an Origin credential / token your account already has).
-
-The old names `pi-clock` still redirect for a while. Update an existing clone so `git pull` and `git push` use the new URLs:
+The old GitHub name `pi-clock` still redirects for a while. Point an existing clone at this repo:
 
 ```bash
 cd ~/bedside-clock   # or ~/pi-clock
-git remote -v
-git remote set-url origin https://origin.cursor.com/44riverrd/PiClockSV.git
-# only if you also keep a remote named cursor:
-git remote set-url cursor https://origin.cursor.com/44riverrd/PiClockSV.git
-# only if you added a GitHub remote:
-git remote set-url github https://github.com/Aw8kenD/PiClockSV.git
+git remote set-url origin https://github.com/Aw8kenD/PiClockSV.git
 git fetch origin
 git checkout main
 git pull origin main
 ```
 
-GitHub copy: [https://github.com/Aw8kenD/PiClockSV](https://github.com/Aw8kenD/PiClockSV). The folder on the Pi can stay `bedside-clock` or `pi-clock`; renaming the remote repo does not rename that directory.
+The folder on the Pi can stay `bedside-clock` or `pi-clock`.
 
 After reboot:
 
@@ -169,7 +162,7 @@ sudo -u "$USER" env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 # Ctrl+C, then: sudo systemctl start bedside-clock
 ```
 
-Re-running `install.sh` after a `git pull origin main` (from Origin) keeps your existing settings and **adds any new keys** (for example `gesture:` / `wifi:` / `timezone:` / `home_timezone:`) from the package. Your values win on conflict; the installed file keeps the same comments and layout as the package `config.yaml`.
+Re-running `install.sh` after a `git pull origin main` keeps your existing settings and **adds any new keys** (for example `gesture:` / `wifi:` / `timezone:` / `home_timezone:`) from the package. Your values win on conflict; the installed file keeps the same comments and layout as the package `config.yaml`.
 
 (`disable-screensaver.sh` is only for desktop images — skip it on Lite.)
 
